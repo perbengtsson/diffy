@@ -127,7 +127,7 @@ import type { SearchMatch, SearchScope } from './search/types.js';
 
 type Focus = 'files' | 'diff';
 
-const WHEEL_SCROLL_LINES = 3;
+const WHEEL_SCROLL_LINES = 5;
 
 type Props = {
   initialSnapshot: DiffSnapshot;
@@ -238,6 +238,7 @@ export function App({
   const syncFileRowToActiveRef = useRef(false);
   const tabViewsRef = useRef<Map<string, TabViewState>>(new Map());
   const prevActivePathRef = useRef<string | null>(null);
+  const loadedDiffPathRef = useRef<string | null>(null);
   const viewStateRef = useRef({ cursorLine, diffScroll });
   viewStateRef.current = { cursorLine, diffScroll };
   const selectedPathRef = useRef<string | undefined>(undefined);
@@ -466,15 +467,26 @@ export function App({
 
   useEffect(() => {
     if (!selectedFile) {
+      loadedDiffPathRef.current = null;
       setDisplayLines([]);
+      setLoadingDiff(false);
       return;
     }
 
     let cancelled = false;
-    setLoadingDiff(true);
+    // Same-path reload (watch refresh): keep the current lines visible so scroll
+    // is not wiped by the Loading placeholder / empty-clamp. Only blank the pane
+    // when switching to a different file.
+    const pathChanged = loadedDiffPathRef.current !== selectedFile.path;
+    if (pathChanged) {
+      setLoadingDiff(true);
+      setDisplayLines([]);
+    }
+
     buildDisplayLines(selectedFile, snapshot.mode, snapshot.repoRoot)
       .then((lines) => {
         if (!cancelled) {
+          loadedDiffPathRef.current = selectedFile.path;
           setDisplayLines(lines);
           setLoadingDiff(false);
         }
@@ -489,7 +501,16 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [selectedFile, snapshot.mode, snapshot.repoRoot]);
+    // Depend on path/rawDiff/isBinary — not DiffFile identity. Every watch refresh
+    // allocates new file objects; identity deps were reloading the pane (and
+    // wiping scroll) whenever any file in the repo changed.
+  }, [
+    selectedFile?.path,
+    selectedFile?.rawDiff,
+    selectedFile?.isBinary,
+    snapshot.mode,
+    snapshot.repoRoot,
+  ]);
 
   useEffect(() => {
     if (!selectedFile || selectedFile.isBinary) {
@@ -509,7 +530,13 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [selectedFile, snapshot.mode, snapshot.repoRoot]);
+  }, [
+    selectedFile?.path,
+    selectedFile?.rawDiff,
+    selectedFile?.isBinary,
+    snapshot.mode,
+    snapshot.repoRoot,
+  ]);
 
   const maxFileScroll = Math.max(0, visibleFileRows.length - fileListHeight);
   const maxDiffScroll = Math.max(0, diffWrapLayout.totalRows - diffHeight);
@@ -1104,12 +1131,48 @@ export function App({
   ]);
 
   useEffect(() => {
+    // While a new file is loading (or lines still belong to the previous path),
+    // do not clamp away scroll/cursor restored from tabViews; re-clamp once the
+    // matching lines arrive. Also skip while lines are empty — clamping to
+    // maxDiffScroll=0 was wiping scroll on brief redraws.
+    if (loadingDiff || displayLines.length === 0) return;
+    if (
+      selectedFile &&
+      loadedDiffPathRef.current !== null &&
+      loadedDiffPathRef.current !== selectedFile.path
+    ) {
+      return;
+    }
     setFileScroll((s) => Math.min(s, maxFileScroll));
     setDiffScroll((s) => Math.min(s, maxDiffScroll));
     setCursorLine((c) =>
       Math.min(c, Math.max(0, displayLines.length - 1)),
     );
-  }, [displayLines.length, maxFileScroll, maxDiffScroll]);
+  }, [
+    displayLines.length,
+    loadingDiff,
+    maxFileScroll,
+    maxDiffScroll,
+    selectedFile?.path,
+  ]);
+
+  // Keep per-tab scroll/cursor warm so a redraw/restore never falls back to 0
+  // after the user has already scrolled the current file.
+  useEffect(() => {
+    const path = fileTabs.activePath;
+    if (!path || loadingDiff || displayLines.length === 0) return;
+    if (loadedDiffPathRef.current !== path) return;
+    tabViewsRef.current = rememberTabView(tabViewsRef.current, path, {
+      cursorLine,
+      diffScroll,
+    });
+  }, [
+    cursorLine,
+    diffScroll,
+    displayLines.length,
+    fileTabs.activePath,
+    loadingDiff,
+  ]);
 
   const selectFileRow = useCallback(
     (nextRow: number, openDiff = false) => {
@@ -1916,7 +1979,11 @@ export function App({
               theme={theme}
             />
             <DiffView
-              lines={loadingDiff ? [{ kind: 'binary', content: 'Loading…' }] : displayLines}
+              lines={
+                loadingDiff && displayLines.length === 0
+                  ? [{ kind: 'binary', content: 'Loading…' }]
+                  : displayLines
+              }
               scrollOffset={diffScroll}
               cursorLine={cursorLine}
               height={diffHeight}
