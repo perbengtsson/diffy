@@ -65,22 +65,43 @@ export function buildScrollMarks(
   return marks;
 }
 
+export type ViewportThumbRange = {
+  /** Inclusive first track row covered by the thumb. */
+  start: number;
+  /** Exclusive end track row. */
+  end: number;
+  /** Top thumb cell should use the lower half-block (`▄`). */
+  topPartial: boolean;
+  /** Bottom thumb cell should use the upper half-block (`▀`). */
+  bottomPartial: boolean;
+};
+
 export function viewportThumbRange(
   scrollOffset: number,
   viewportHeight: number,
   totalLines: number,
   trackHeight: number,
-): { start: number; end: number } {
+): ViewportThumbRange {
   if (totalLines <= 0 || trackHeight <= 0) {
-    return { start: 0, end: 0 };
+    return { start: 0, end: 0, topPartial: false, bottomPartial: false };
   }
 
-  const start = Math.floor((scrollOffset / totalLines) * trackHeight);
-  const end = Math.ceil(((scrollOffset + viewportHeight) / totalLines) * trackHeight);
-  return {
-    start,
-    end: Math.min(trackHeight, Math.max(start + 1, end)),
-  };
+  const exactStart = (scrollOffset / totalLines) * trackHeight;
+  const exactEnd = ((scrollOffset + viewportHeight) / totalLines) * trackHeight;
+  const start = Math.floor(exactStart);
+  const end = Math.min(trackHeight, Math.max(start + 1, Math.ceil(exactEnd)));
+
+  const startFrac = exactStart - start;
+  const endFrac = exactEnd - Math.floor(exactEnd);
+  const singleCell = end - start === 1;
+
+  // Lower half-block when the thumb begins in the lower half of the top cell.
+  const topPartial = !singleCell && startFrac >= 0.5;
+  // Upper half-block when the thumb ends in the upper half of the bottom cell.
+  const bottomPartial =
+    !singleCell && exactEnd < trackHeight && endFrac > 0 && endFrac <= 0.5;
+
+  return { start, end, topPartial, bottomPartial };
 }
 
 export function scrollOffsetFromTrackRow(

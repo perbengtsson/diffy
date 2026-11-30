@@ -17,7 +17,9 @@ type Props = {
   theme: Theme;
 };
 
-function markColor(mark: ScrollMark, theme: Theme, inViewport: boolean): string {
+type ThumbRole = 'none' | 'body' | 'top' | 'bottom';
+
+function markColor(mark: ScrollMark, theme: Theme, inThumb: boolean): string {
   switch (mark) {
     case 'add':
       return theme.addedFg;
@@ -26,15 +28,26 @@ function markColor(mark: ScrollMark, theme: Theme, inViewport: boolean): string 
     case 'both':
       return 'yellow';
     default:
-      return inViewport ? theme.defaultFg : theme.dimFg;
+      return inThumb ? theme.borderFg : theme.dimFg;
   }
 }
 
-function markChar(mark: ScrollMark, inViewport: boolean): string {
-  // Right-biased glyphs so the track sits flush on the terminal edge.
-  if (inViewport) return '█';
-  if (mark === 'none') return '▕';
+function markChar(mark: ScrollMark, role: ThumbRole): string {
+  if (role === 'top') return '▄';
+  if (role === 'bottom') return '▀';
+  if (role === 'body') return '█';
+  if (mark === 'none') return '│';
   return '▐';
+}
+
+function thumbRole(
+  row: number,
+  thumb: ReturnType<typeof viewportThumbRange>,
+): ThumbRole {
+  if (row < thumb.start || row >= thumb.end) return 'none';
+  if (row === thumb.start && thumb.topPartial) return 'top';
+  if (row === thumb.end - 1 && thumb.bottomPartial) return 'bottom';
+  return 'body';
 }
 
 export function DiffScrollBar({
@@ -57,15 +70,15 @@ export function DiffScrollBar({
   return (
     <Box flexDirection="column" height={height} width={1}>
       {marks.map((mark, row) => {
-        const inViewport = row >= thumb.start && row < thumb.end;
+        const role = thumbRole(row, thumb);
+        const inThumb = role !== 'none';
         return (
           <Text
             key={row}
-            color={markColor(mark, theme, inViewport)}
-            dimColor={mark === 'none' && !inViewport}
-            backgroundColor={inViewport && mark === 'none' ? theme.borderFg : undefined}
+            color={markColor(mark, theme, inThumb)}
+            dimColor={mark === 'none' && !inThumb}
           >
-            {markChar(mark, inViewport)}
+            {markChar(mark, role)}
           </Text>
         );
       })}
