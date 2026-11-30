@@ -33,6 +33,8 @@ diffy --resume review-main-2026-07-18-1024
 
 `--staged` and `--base` cannot be combined.
 
+With `--base` and `--include-uncommitted`, press `u` to toggle between the full base+uncommitted review and uncommitted-only.
+
 ### Layout
 
 - **Files pane** — repo name, change summary (`+/-` totals by file type), and a tree. By default the tree includes unchanged files; press `d` for diffs-only.
@@ -117,6 +119,7 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | `t` | Themes (diff background, syntax highlight, file icons) |
 | `h` | Collapse / expand the files pane |
 | `d` | Toggle diffs-only file list (changed files only ↔ full repo tree) |
+| `u` | With `--base --include-uncommitted`: toggle all ↔ uncommitted-only |
 | `r` | Refresh |
 | `Esc` | Cancel overlay (comment, find, go-to-line, themes, overview) |
 | `q` / `Ctrl+C` | Quit (prints + copies review when there are comments; shows resume command) |

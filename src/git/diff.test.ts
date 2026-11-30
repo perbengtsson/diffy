@@ -6,7 +6,12 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 import { buildDisplayLines } from '../diff/expand.js';
-import { loadDiffSnapshot, looksBinary } from './diff.js';
+import {
+  loadDiffSnapshot,
+  looksBinary,
+  scopeToggleBase,
+  toggleIncludeUncommittedView,
+} from './diff.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -171,5 +176,41 @@ describe('include-uncommitted nets removed additions (#10)', () => {
     });
     const file = after.files.find((f) => f.path === 'file.txt');
     assert.ok(!file || file.status === 'unchanged');
+  });
+});
+
+describe('toggleIncludeUncommittedView', () => {
+  it('exposes a toggle base only for --base --include-uncommitted', () => {
+    assert.equal(
+      scopeToggleBase({
+        kind: 'base',
+        base: 'origin/main',
+        includeUncommitted: true,
+      }),
+      'origin/main',
+    );
+    assert.equal(
+      scopeToggleBase({
+        kind: 'base',
+        base: 'main',
+        includeUncommitted: false,
+      }),
+      null,
+    );
+    assert.equal(
+      scopeToggleBase({ kind: 'uncommitted', stagedOnly: false }),
+      null,
+    );
+  });
+
+  it('flips all ↔ uncommitted-only', () => {
+    const all = {
+      kind: 'base' as const,
+      base: 'main',
+      includeUncommitted: true,
+    };
+    const only = toggleIncludeUncommittedView(all, 'main');
+    assert.deepEqual(only, { kind: 'uncommitted', stagedOnly: false });
+    assert.deepEqual(toggleIncludeUncommittedView(only, 'main'), all);
   });
 });

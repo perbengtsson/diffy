@@ -305,6 +305,25 @@ function modeLabel(mode: DiffMode): string {
     : `vs ${mode.base}`;
 }
 
+/**
+ * Base ref for the all ↔ uncommitted-only toggle, or null when the launch
+ * mode was not `--base <ref> --include-uncommitted`.
+ */
+export function scopeToggleBase(mode: DiffMode): string | null {
+  return mode.kind === 'base' && mode.includeUncommitted ? mode.base : null;
+}
+
+/** Flip between base+uncommitted ("all") and uncommitted-only. */
+export function toggleIncludeUncommittedView(
+  mode: DiffMode,
+  base: string,
+): DiffMode {
+  if (mode.kind === 'uncommitted') {
+    return { kind: 'base', base, includeUncommitted: true };
+  }
+  return { kind: 'uncommitted', stagedOnly: false };
+}
+
 export async function loadDiffSnapshot(
   cwd: string,
   mode: DiffMode,

@@ -15,6 +15,11 @@ type Props = {
   hlPickerOpen?: boolean;
   /** When true, file list includes unchanged files; `d` toggles diffs-only. */
   showUnedited?: boolean;
+  /**
+   * When launched with `--base --include-uncommitted`, `u` toggles between
+   * base+uncommitted ("all") and uncommitted-only.
+   */
+  scopeToggle?: 'all' | 'uncommitted' | null;
 };
 
 export function StatusBar({
@@ -30,16 +35,23 @@ export function StatusBar({
   bgPickerOpen = false,
   hlPickerOpen = false,
   showUnedited = true,
+  scopeToggle = null,
 }: Props) {
   const diffsKey = showUnedited ? 'd:diffs' : 'd:all';
+  const scopeKey =
+    scopeToggle === 'all'
+      ? ' u:uncommitted'
+      : scopeToggle === 'uncommitted'
+        ? ' u:all'
+        : '';
   const keys =
     bgPickerOpen || hlPickerOpen
       ? '↑/↓:preview Enter:apply Esc:back'
       : themeMenuOpen
         ? '↑/↓:select Enter:open b:bg h:syntax Esc:cancel'
         : focus === 'files'
-          ? `Shift+↑/↓:change ${diffsKey} Tab:diff h:hide w:close l:copy f:find o:review t:themes q:quit r:refresh`
-          : 'Shift+↑/↓:change c:comment g:line l:copy f:find o:review t:themes h:files Tab:files w:close q:quit r:refresh';
+          ? `Shift+↑/↓:change ${diffsKey}${scopeKey} Tab:diff h:hide w:close l:copy f:find o:review t:themes q:quit r:refresh`
+          : `Shift+↑/↓:change c:comment g:line l:copy f:find o:review t:themes h:files Tab:files w:close q:quit r:refresh${scopeKey}`;
 
   return (
     <Box width={width}>

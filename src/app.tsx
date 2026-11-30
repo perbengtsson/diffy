@@ -31,7 +31,11 @@ import {
 } from './highlight/colors.js';
 import { saveUserConfig } from './config/userConfig.js';
 import type { DiffMode, DiffSnapshot } from './git/types.js';
-import { loadDiffSnapshot } from './git/diff.js';
+import {
+  loadDiffSnapshot,
+  scopeToggleBase,
+  toggleIncludeUncommittedView,
+} from './git/diff.js';
 import { compileReview, formatReviewTerminal } from './review/compile.js';
 import { formatAgentFileRef } from './review/agentRef.js';
 import {
@@ -254,8 +258,9 @@ export function App({
 
   const refreshingRef = useRef(false);
   const pendingRefreshRef = useRef(false);
+  /** Source of truth for refresh; updated on load and on scope toggle. */
   const modeRef = useRef(initialSnapshot.mode);
-  modeRef.current = snapshot.mode;
+  const includeUncommittedToggleBase = scopeToggleBase(initialSnapshot.mode);
 
   const filePaneWidth = resolveFilePaneWidth({
     columns,
@@ -364,7 +369,10 @@ export function App({
     return () => clearTimeout(handle);
   }, [reviewSession]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (modeOverride?: DiffMode) => {
+    if (modeOverride) {
+      modeRef.current = modeOverride;
+    }
     if (refreshingRef.current) {
       pendingRefreshRef.current = true;
       return;
@@ -376,6 +384,7 @@ export function App({
         pendingRefreshRef.current = false;
         setError(null);
         const next = await loadDiffSnapshot(cwd, modeRef.current);
+        modeRef.current = next.mode;
         setSnapshot(next);
         setCollapsedDirs((prev) => refreshCollapsedDirs(prev, next.files));
         fileTabs.prune(new Set(next.files.map((f) => f.path)));
@@ -1728,6 +1737,16 @@ export function App({
       return;
     }
 
+    if (input === 'u' && includeUncommittedToggleBase) {
+      void refresh(
+        toggleIncludeUncommittedView(
+          modeRef.current,
+          includeUncommittedToggleBase,
+        ),
+      );
+      return;
+    }
+
     if (input === 'l') {
       copyAgentFileRef();
       return;
@@ -2046,6 +2065,13 @@ export function App({
           bgPickerOpen={bgPickerOpen}
           hlPickerOpen={hlPickerOpen}
           showUnedited={showUnedited}
+          scopeToggle={
+            includeUncommittedToggleBase
+              ? snapshot.mode.kind === 'base'
+                ? 'all'
+                : 'uncommitted'
+              : null
+          }
         />
       )}
     </Box>
