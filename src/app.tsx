@@ -1278,6 +1278,10 @@ export function App({
 
       if (event.kind !== 'click') return;
 
+      // A fresh press ends any stuck drag (missed/nonstandard release).
+      scrollbarDragRef.current = false;
+      splitDragRef.current = false;
+
       if (
         !overviewOpen &&
         !leftPickerOpen &&

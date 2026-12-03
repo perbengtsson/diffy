@@ -10,8 +10,13 @@ import { openOrCreateSession, todayDate } from './review/store.js';
 import { loadUserConfig } from './config/userConfig.js';
 import { resumeCommand } from './review/compile.js';
 import { clipboardInstallHint, copyToClipboard } from './review/clipboard.js';
+import { restoreTerminal } from './terminal/restore.js';
 
 async function main() {
+  // If Ink teardown is skipped (signal race, abrupt exit), still leave the TTY usable.
+  process.on('exit', () => {
+    restoreTerminal();
+  });
   const program = new Command();
   program
     .name('diffy')
@@ -108,6 +113,9 @@ async function main() {
   );
 
   await waitUntilExit();
+  // Ink should already have exited the alternate screen; reinforce in case a
+  // terminal ignored the first sequence or mouse mode was left on.
+  restoreTerminal();
   if (quitTerminal) {
     process.stdout.write(`\n${quitTerminal}`);
     const copied = await copyToClipboard(quitPlain);

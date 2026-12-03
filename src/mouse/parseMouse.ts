@@ -30,36 +30,51 @@ export type MouseEvent = MouseClick | MouseWheel | MouseDrag | MouseRelease;
 
 const SGR_MOUSE_RE = /^\x1b\[<(\d+);(\d+);(\d+)([mM])$/;
 
+/** Shift / meta / ctrl bits in the SGR button field. */
+const MODIFIER_MASK = 4 | 8 | 16;
+const MOTION_BIT = 32;
+const WHEEL_BIT = 64;
+
 export function parseMouseEvent(data: string): MouseEvent | null {
   const match = data.match(SGR_MOUSE_RE);
   if (!match) return null;
 
-  const button = Number(match[1]);
+  const raw = Number(match[1]);
   const x = Number(match[2]);
   const y = Number(match[3]);
   const action = match[4];
 
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(raw)) {
+    return null;
+  }
 
-  if (action === 'm' && button === 0) {
-    return { kind: 'release', x, y, button };
+  // Release is the lowercase terminator. Button may be 0, 3 (legacy release),
+  // or include modifier bits — dropping these left drag state stuck forever.
+  if (action === 'm') {
+    return { kind: 'release', x, y, button: raw & 3 };
   }
 
   if (action !== 'M') return null;
 
-  if (button === 64) {
+  const code = raw & ~MODIFIER_MASK;
+
+  if (code === WHEEL_BIT) {
     return { kind: 'wheel', x, y, direction: 'up' };
   }
-  if (button === 65) {
+  if (code === (WHEEL_BIT | 1)) {
     return { kind: 'wheel', x, y, direction: 'down' };
   }
-  if (button === 32) {
+
+  // Left button only (middle/right ignored for now).
+  if ((code & 3) !== 0) return null;
+
+  if (code & MOTION_BIT) {
     return { kind: 'drag', x, y, button: 0 };
   }
-  if (button !== 0) return null;
 
-  return { kind: 'click', x, y, button };
+  return { kind: 'click', x, y, button: 0 };
 }
 
-export const ENABLE_MOUSE = '\x1b[?1002h\x1b[?1006h';
-export const DISABLE_MOUSE = '\x1b[?1006l\x1b[?1002l';
+/** Button-event tracking + SGR coords. 1000 is enabled for broader terminals. */
+export const ENABLE_MOUSE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
+export const DISABLE_MOUSE = '\x1b[?1006l\x1b[?1002l\x1b[?1000l';
