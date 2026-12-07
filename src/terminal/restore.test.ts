@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 import { RESTORE_TERMINAL, restoreTerminal } from './restore.js';
 
 describe('restoreTerminal', () => {
-  it('writes mouse-off, exit-alt-screen, and show-cursor', () => {
+  it('writes focus-off, mouse-off, exit-alt-screen, and show-cursor', () => {
+    assert.match(RESTORE_TERMINAL, /\x1b\[\?1004l/);
     assert.match(RESTORE_TERMINAL, /\x1b\[\?1006l/);
     assert.match(RESTORE_TERMINAL, /\x1b\[\?1049l/);
     assert.match(RESTORE_TERMINAL, /\x1b\[\?25h/);

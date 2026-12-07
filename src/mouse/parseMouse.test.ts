@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseMouseEvent } from './parseMouse.js';
+import {
+  isFocusInEvent,
+  isFocusOutEvent,
+  parseMouseEvent,
+} from './parseMouse.js';
 
 describe('parseMouseEvent', () => {
   it('parses a left click', () => {
@@ -63,5 +67,15 @@ describe('parseMouseEvent', () => {
   it('ignores middle/right presses', () => {
     assert.equal(parseMouseEvent('\x1b[<1;3;3M'), null);
     assert.equal(parseMouseEvent('\x1b[<2;3;3M'), null);
+  });
+});
+
+describe('focus report events', () => {
+  it('detects focus in/out', () => {
+    assert.equal(isFocusInEvent('\x1b[I'), true);
+    assert.equal(isFocusOutEvent('\x1b[O'), true);
+    assert.equal(isFocusInEvent('\x1b[O'), false);
+    assert.equal(isFocusOutEvent('\x1b[I'), false);
+    assert.equal(isFocusInEvent('\x1b[<0;1;1M'), false);
   });
 });

@@ -78,6 +78,8 @@ import { useMouse } from './hooks/useMouse.js';
 import {
   DISABLE_MOUSE,
   ENABLE_MOUSE,
+  isFocusInEvent,
+  isFocusOutEvent,
   type MouseEvent,
 } from './mouse/parseMouse.js';
 import {
@@ -997,13 +999,14 @@ export function App({
         onBeforeSpawn: () => {
           stdout.write(DISABLE_MOUSE);
         },
-        onAfterSpawn: () => {
-          stdout.write(ENABLE_MOUSE);
-        },
+        // Re-enable only after Ink re-enters the alt screen (below). Enabling
+        // here is often lost when the host swaps buffers on resume.
       });
     });
 
     editorOpenRef.current = false;
+    // Alt screen is back; re-assert mouse so clicks do not become text selection.
+    stdout.write(ENABLE_MOUSE);
 
     if (result && !result.ok) {
       setNotice(null);
@@ -1472,7 +1475,7 @@ export function App({
     ],
   );
 
-  useMouse(handleMouseEvent);
+  useMouse(handleMouseEvent, { pausedRef: editorOpenRef });
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
@@ -1498,6 +1501,7 @@ export function App({
   useInput((input, key) => {
     if (editorOpenRef.current) return;
     if (input.startsWith('\x1b[<')) return;
+    if (isFocusInEvent(input) || isFocusOutEvent(input)) return;
 
     // Always quit on Ctrl+C (exitOnCtrlC is disabled so we own this).
     if (key.ctrl && input === 'c') {

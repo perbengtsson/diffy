@@ -78,3 +78,15 @@ export function parseMouseEvent(data: string): MouseEvent | null {
 /** Button-event tracking + SGR coords. 1000 is enabled for broader terminals. */
 export const ENABLE_MOUSE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
 export const DISABLE_MOUSE = '\x1b[?1006l\x1b[?1002l\x1b[?1000l';
+
+/** Focus in/out so we can re-assert mouse modes after the terminal view blurs. */
+export const ENABLE_FOCUS_REPORT = '\x1b[?1004h';
+export const DISABLE_FOCUS_REPORT = '\x1b[?1004l';
+
+export function isFocusInEvent(data: string): boolean {
+  return data === '\x1b[I';
+}
+
+export function isFocusOutEvent(data: string): boolean {
+  return data === '\x1b[O';
+}
