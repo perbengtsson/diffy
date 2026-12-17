@@ -32,6 +32,39 @@ describe('highlight schemas', () => {
     assert.equal(matchHighlightClass(['hljs-unknown']), undefined);
   });
 
+  it('colors markdown-specific hljs classes', () => {
+    for (const cls of [
+      'hljs-section',
+      'hljs-strong',
+      'hljs-emphasis',
+      'hljs-bullet',
+      'hljs-code',
+      'hljs-link',
+      'hljs-quote',
+    ]) {
+      assert.equal(matchHighlightClass([cls]), cls);
+      assert.ok(colorForClass(cls, 'default', false));
+      assert.ok(colorForClass(cls, 'default', true));
+    }
+    assert.equal(colorForClass('hljs-section', 'default', false), 'blue');
+    assert.equal(colorForClass('hljs-code', 'default', false), 'yellow');
+    assert.equal(colorForClass('hljs-link', 'default', false), 'cyan');
+  });
+
+  it('varies markdown colors across syntax schemas', () => {
+    assert.notEqual(
+      colorForClass('hljs-section', 'default', false),
+      colorForClass('hljs-section', 'monokai', false),
+    );
+    assert.notEqual(
+      colorForClass('hljs-code', 'github', false),
+      colorForClass('hljs-code', 'dracula', false),
+    );
+    assert.equal(colorForClass('hljs-section', 'monokai', false), 'ansi256(148)');
+    assert.equal(colorForClass('hljs-code', 'dracula', false), 'ansi256(228)');
+    assert.equal(colorForClass('hljs-link', 'muted', false), 'ansi256(109)');
+  });
+
   it('resolves different colors per schema in dark mode', () => {
     assert.equal(classToColor(['hljs-keyword'], 'default', false), 'magenta');
     assert.equal(classToColor(['hljs-keyword'], 'monokai', false), 'ansi256(197)');
