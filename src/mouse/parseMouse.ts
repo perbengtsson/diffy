@@ -65,14 +65,17 @@ export function parseMouseEvent(data: string): MouseEvent | null {
     return { kind: 'wheel', x, y, direction: 'down' };
   }
 
-  // Left button only (middle/right ignored for now).
-  if ((code & 3) !== 0) return null;
+  const button = code & 3;
+  // Left (0) and right (2) only; middle (1) ignored.
+  if (button !== 0 && button !== 2) return null;
 
   if (code & MOTION_BIT) {
+    // Only track left-button drag (split / scrollbar).
+    if (button !== 0) return null;
     return { kind: 'drag', x, y, button: 0 };
   }
 
-  return { kind: 'click', x, y, button: 0 };
+  return { kind: 'click', x, y, button };
 }
 
 /** Button-event tracking + SGR coords. 1000 is enabled for broader terminals. */

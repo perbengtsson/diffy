@@ -495,9 +495,9 @@ export function DiffView({
                 commentKey !== null &&
                 (commentedKeys?.has(commentKey) ?? false);
               return (
-                <Box key={visualRow}>
+                <Box key={visualRow} height={1} width={linesWidth}>
+                  {/* Bold only on gutter/content leaves — outer bold + gutter reset made wrap rows bold. */}
                   <Text
-                    bold={bold}
                     backgroundColor={
                       atCursor && searchHighlight === undefined
                         ? theme.selectedBg
@@ -508,6 +508,7 @@ export function DiffView({
                         ? theme.selectedFg
                         : undefined
                     }
+                    wrap="truncate"
                   >
                     {renderGutter(
                       line,

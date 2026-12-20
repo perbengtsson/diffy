@@ -8,6 +8,22 @@ import { DiffView } from './components/DiffView.js';
 import { SearchBar } from './components/SearchBar.js';
 import { CommentBar } from './components/CommentBar.js';
 import { GoToLineBar } from './components/GoToLineBar.js';
+import { NewFileBar } from './components/NewFileBar.js';
+import { RenameBar } from './components/RenameBar.js';
+import { DeleteConfirmBar } from './components/DeleteConfirmBar.js';
+import {
+  DIR_CONTEXT_MENU_ITEMS,
+  FILE_CONTEXT_MENU_ITEMS,
+  ContextMenu,
+  contextMenuHeight,
+  contextMenuWidth,
+  type ContextMenuItem,
+} from './components/ContextMenu.js';
+import {
+  clampContextMenuOrigin,
+  contextMenuItemAtClick,
+  isContextMenuHit,
+} from './components/contextMenuLayout.js';
 import { ReviewOverview } from './components/ReviewOverview.js';
 import { DiffBgPicker } from './components/DiffBgPicker.js';
 import { HighlightSchemaPicker } from './components/HighlightSchemaPicker.js';
@@ -102,6 +118,23 @@ import {
   refreshCollapsedDirs,
   toggleDirCollapsed,
 } from './files/tree.js';
+import {
+  createEmptyFile,
+  createEmptyFileErrorMessage,
+  resolveNewFilePath,
+} from './files/createNewFile.js';
+import {
+  deleteFileAtPath,
+  deleteFileErrorMessage,
+  deleteFolderAtPath,
+  resolveRepoFilePath,
+} from './files/deleteFile.js';
+import {
+  renamePath,
+  renamePathErrorMessage,
+  resolveRenameInPlace,
+} from './files/renamePath.js';
+import { pathIsUnder, remapPathPrefix } from './files/pathRemap.js';
 import { buildChangeSummary } from './files/summary.js';
 import {
   EMPTY_FILE_TABS,
@@ -216,6 +249,25 @@ export function App({
   const [goToLineDraft, setGoToLineDraft] = useState('');
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [overviewIndex, setOverviewIndex] = useState(0);
+  const [contextMenu, setContextMenu] = useState<{
+    kind: 'dir' | 'file';
+    path: string;
+    left: number;
+    top: number;
+  } | null>(null);
+  const [contextMenuIndex, setContextMenuIndex] = useState(0);
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [newFileDirPath, setNewFileDirPath] = useState('');
+  const [newFileDraft, setNewFileDraft] = useState('');
+  const [renameTarget, setRenameTarget] = useState<{
+    kind: 'file' | 'dir';
+    path: string;
+  } | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    kind: 'file' | 'dir';
+    path: string;
+  } | null>(null);
   const [filePaneWidthUser, setFilePaneWidthUser] = useState<number | null>(null);
   const [filePaneCollapsed, setFilePaneCollapsed] = useState(false);
   const [screenEpoch, setScreenEpoch] = useState(0);
@@ -854,6 +906,10 @@ export function App({
     setCommentOpen(true);
     setSearchOpen(false);
     setGoToLineOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
     setOverviewOpen(false);
     setThemeMenuOpen(false);
     setBgPickerOpen(false);
@@ -870,6 +926,10 @@ export function App({
     setGoToLineOpen(true);
     setCommentOpen(false);
     setSearchOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
     setOverviewOpen(false);
     setThemeMenuOpen(false);
     setBgPickerOpen(false);
@@ -884,6 +944,10 @@ export function App({
     setHlPickerOpen(false);
     setCommentOpen(false);
     setGoToLineOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
     setOverviewOpen(false);
     setSearchOpen(false);
   }, []);
@@ -900,6 +964,10 @@ export function App({
     setHlPickerOpen(false);
     setCommentOpen(false);
     setGoToLineOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
     setOverviewOpen(false);
     setSearchOpen(false);
   }, [diffBgPaletteId]);
@@ -916,6 +984,10 @@ export function App({
     setBgPickerOpen(false);
     setCommentOpen(false);
     setGoToLineOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
     setOverviewOpen(false);
     setSearchOpen(false);
   }, [highlightSchemaId]);
@@ -957,6 +1029,44 @@ export function App({
     });
   }, [cursorLine, displayLines, selectedFile]);
 
+  const openPathInEditor = useCallback(
+    async (absPath: string, line?: number) => {
+      if (editorOpenRef.current) return;
+
+      editorOpenRef.current = true;
+      setError(null);
+      setNotice(null);
+
+      // Hand the TTY to $EDITOR (exits alternate screen / raw mode), then restore.
+      let result: Awaited<ReturnType<typeof runExternalEditor>> | undefined;
+      await suspendTerminal(async () => {
+        result = await runExternalEditor({
+          filePath: absPath,
+          line,
+          onBeforeSpawn: () => {
+            stdout.write(DISABLE_MOUSE);
+          },
+          // Re-enable only after Ink re-enters the alt screen (below). Enabling
+          // here is often lost when the host swaps buffers on resume.
+        });
+      });
+
+      editorOpenRef.current = false;
+      // Alt screen is back; re-assert mouse so clicks do not become text selection.
+      stdout.write(ENABLE_MOUSE);
+
+      if (result && !result.ok) {
+        setNotice(null);
+        setError(result.error);
+      }
+
+      // Remount root after suspend redraw, then reload in case the file changed.
+      setScreenEpoch((n) => n + 1);
+      await refresh();
+    },
+    [refresh, stdout, suspendTerminal],
+  );
+
   const openInExternalEditor = useCallback(async () => {
     if (editorOpenRef.current) return;
 
@@ -985,46 +1095,264 @@ export function App({
       return;
     }
 
-    const line = workingTreeLineForEdit(displayLines[cursorLine]);
-    editorOpenRef.current = true;
-    setError(null);
-    setNotice(null);
-
-    // Hand the TTY to $EDITOR (exits alternate screen / raw mode), then restore.
-    let result: Awaited<ReturnType<typeof runExternalEditor>> | undefined;
-    await suspendTerminal(async () => {
-      result = await runExternalEditor({
-        filePath: absPath,
-        line,
-        onBeforeSpawn: () => {
-          stdout.write(DISABLE_MOUSE);
-        },
-        // Re-enable only after Ink re-enters the alt screen (below). Enabling
-        // here is often lost when the host swaps buffers on resume.
-      });
-    });
-
-    editorOpenRef.current = false;
-    // Alt screen is back; re-assert mouse so clicks do not become text selection.
-    stdout.write(ENABLE_MOUSE);
-
-    if (result && !result.ok) {
-      setNotice(null);
-      setError(result.error);
-    }
-
-    // Remount root after suspend redraw, then reload in case the file changed.
-    setScreenEpoch((n) => n + 1);
-    await refresh();
+    await openPathInEditor(
+      absPath,
+      workingTreeLineForEdit(displayLines[cursorLine]),
+    );
   }, [
     cursorLine,
     displayLines,
-    refresh,
+    openPathInEditor,
     selectedFile,
     snapshot.repoRoot,
-    stdout,
-    suspendTerminal,
   ]);
+
+  const contextMenuItems: ReadonlyArray<ContextMenuItem> = contextMenu
+    ? contextMenu.kind === 'dir'
+      ? DIR_CONTEXT_MENU_ITEMS
+      : FILE_CONTEXT_MENU_ITEMS
+    : DIR_CONTEXT_MENU_ITEMS;
+
+  const dismissOverlaysForPrompt = useCallback(() => {
+    setContextMenu(null);
+    setCommentOpen(false);
+    setGoToLineOpen(false);
+    setSearchOpen(false);
+    setOverviewOpen(false);
+    setThemeMenuOpen(false);
+    setBgPickerOpen(false);
+    setHlPickerOpen(false);
+    setError(null);
+  }, []);
+
+  const openNewFilePrompt = useCallback(
+    (dirPath: string) => {
+      dismissOverlaysForPrompt();
+      setDeleteConfirm(null);
+      setRenameTarget(null);
+      setNewFileDirPath(dirPath);
+      setNewFileDraft('');
+      setNewFileOpen(true);
+    },
+    [dismissOverlaysForPrompt],
+  );
+
+  const openRenamePrompt = useCallback(
+    (kind: 'file' | 'dir', path: string) => {
+      dismissOverlaysForPrompt();
+      setDeleteConfirm(null);
+      setNewFileOpen(false);
+      setRenameTarget({ kind, path });
+      setRenameDraft(basename(path));
+    },
+    [dismissOverlaysForPrompt],
+  );
+
+  const openDeleteConfirm = useCallback(
+    (kind: 'file' | 'dir', path: string) => {
+      dismissOverlaysForPrompt();
+      setNewFileOpen(false);
+      setRenameTarget(null);
+      setDeleteConfirm({ kind, path });
+    },
+    [dismissOverlaysForPrompt],
+  );
+
+  /** Open the dir/file action menu near an SGR (1-based) point. */
+  const openRowContextMenu = useCallback(
+    (
+      kind: 'dir' | 'file',
+      path: string,
+      clickX: number,
+      clickY: number,
+      rowIndex?: number,
+    ) => {
+      const items =
+        kind === 'dir' ? DIR_CONTEXT_MENU_ITEMS : FILE_CONTEXT_MENU_ITEMS;
+      const origin = clampContextMenuOrigin(
+        clickX,
+        clickY,
+        columns,
+        rows,
+        contextMenuWidth(items),
+        contextMenuHeight(items),
+      );
+      if (rowIndex !== undefined) {
+        setFileRowIndex(rowIndex);
+      }
+      setFocus('files');
+      setContextMenu({
+        kind,
+        path,
+        left: origin.left,
+        top: origin.top,
+      });
+      setContextMenuIndex(0);
+      setDeleteConfirm(null);
+      setRenameTarget(null);
+      setNewFileOpen(false);
+      setError(null);
+    },
+    [columns, rows],
+  );
+
+  const applyContextMenuItem = useCallback(
+    (itemId: string | undefined, path: string) => {
+      if (itemId === 'new-file') {
+        openNewFilePrompt(path);
+      } else if (itemId === 'rename-file') {
+        openRenamePrompt('file', path);
+      } else if (itemId === 'rename-folder') {
+        openRenamePrompt('dir', path);
+      } else if (itemId === 'delete-file') {
+        openDeleteConfirm('file', path);
+      } else if (itemId === 'delete-folder') {
+        openDeleteConfirm('dir', path);
+      }
+    },
+    [openDeleteConfirm, openNewFilePrompt, openRenamePrompt],
+  );
+
+  const confirmContextMenu = useCallback(() => {
+    if (!contextMenu) return;
+    const item = contextMenuItems[contextMenuIndex];
+    const path = contextMenu.path;
+    setContextMenu(null);
+    applyContextMenuItem(item?.id, path);
+  }, [
+    applyContextMenuItem,
+    contextMenu,
+    contextMenuIndex,
+    contextMenuItems,
+  ]);
+
+  const submitNewFile = useCallback(async () => {
+    const dirPath = newFileDirPath;
+    const draft = newFileDraft;
+    setNewFileOpen(false);
+    setNewFileDraft('');
+
+    const resolved = resolveNewFilePath(snapshot.repoRoot, dirPath, draft);
+    if (!resolved.ok) {
+      setNotice(null);
+      setError(resolved.error);
+      return;
+    }
+
+    try {
+      await createEmptyFile(resolved.absPath);
+    } catch (err) {
+      setNotice(null);
+      setError(createEmptyFileErrorMessage(err));
+      return;
+    }
+
+    setError(null);
+    await refresh();
+    setCollapsedDirs((prev) => expandDirsForPath(prev, resolved.relPath));
+    ensureFileVisibleRef.current = resolved.relPath;
+    syncFileRowToActiveRef.current = true;
+    fileTabs.preview(resolved.relPath);
+    setFocus('files');
+  }, [
+    fileTabs.preview,
+    newFileDirPath,
+    newFileDraft,
+    refresh,
+    snapshot.repoRoot,
+  ]);
+
+  const submitRename = useCallback(async () => {
+    const target = renameTarget;
+    const draft = renameDraft;
+    setRenameTarget(null);
+    setRenameDraft('');
+    if (!target) return;
+
+    const resolved = resolveRenameInPlace(
+      snapshot.repoRoot,
+      target.path,
+      draft,
+    );
+    if (!resolved.ok) {
+      setNotice(null);
+      setError(resolved.error);
+      return;
+    }
+
+    try {
+      await renamePath(resolved.fromAbs, resolved.toAbs);
+    } catch (err) {
+      setNotice(null);
+      setError(renamePathErrorMessage(err));
+      return;
+    }
+
+    setError(null);
+    setNotice(`Renamed to ${resolved.toRel}`);
+    fileTabs.remap(resolved.fromRel, resolved.toRel);
+    setCollapsedDirs((prev) => {
+      const next = new Set<string>();
+      for (const p of prev) {
+        next.add(remapPathPrefix(p, resolved.fromRel, resolved.toRel));
+      }
+      return expandDirsForPath(next, resolved.toRel);
+    });
+    const remapped = new Map<string, TabViewState>();
+    for (const [path, view] of tabViewsRef.current) {
+      remapped.set(
+        remapPathPrefix(path, resolved.fromRel, resolved.toRel),
+        view,
+      );
+    }
+    tabViewsRef.current = remapped;
+    ensureFileVisibleRef.current = resolved.toRel;
+    syncFileRowToActiveRef.current = true;
+    setFocus('files');
+    await refresh();
+  }, [fileTabs, refresh, renameDraft, renameTarget, snapshot.repoRoot]);
+
+  const submitDelete = useCallback(async () => {
+    const target = deleteConfirm;
+    setDeleteConfirm(null);
+    if (!target) return;
+
+    const resolved = resolveRepoFilePath(snapshot.repoRoot, target.path);
+    if (!resolved.ok) {
+      setNotice(null);
+      setError(resolved.error);
+      return;
+    }
+
+    try {
+      if (target.kind === 'dir') {
+        await deleteFolderAtPath(resolved.absPath);
+      } else {
+        await deleteFileAtPath(resolved.absPath);
+      }
+    } catch (err) {
+      setNotice(null);
+      setError(deleteFileErrorMessage(err));
+      return;
+    }
+
+    setError(null);
+    setNotice(`Deleted ${resolved.relPath}`);
+    if (target.kind === 'dir') {
+      fileTabs.closeUnder(resolved.relPath);
+      setCollapsedDirs((prev) => {
+        const next = new Set<string>();
+        for (const p of prev) {
+          if (!pathIsUnder(p, resolved.relPath)) next.add(p);
+        }
+        return next;
+      });
+    } else if (fileTabs.tabs.some((t) => t.path === resolved.relPath)) {
+      fileTabs.close(resolved.relPath);
+    }
+    setFocus('files');
+    await refresh();
+  }, [deleteConfirm, fileTabs, refresh, snapshot.repoRoot]);
 
   const submitGoToLine = useCallback(() => {
     const trimmed = goToLineDraft.trim();
@@ -1206,6 +1534,10 @@ export function App({
     setSearchMatchIndex(0);
     setAllSearchMatches([]);
     setGoToLineOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
     setCommentOpen(false);
     setThemeMenuOpen(false);
     setBgPickerOpen(false);
@@ -1285,9 +1617,82 @@ export function App({
       scrollbarDragRef.current = false;
       splitDragRef.current = false;
 
+      if (contextMenu) {
+        const items =
+          contextMenu.kind === 'dir'
+            ? DIR_CONTEXT_MENU_ITEMS
+            : FILE_CONTEXT_MENU_ITEMS;
+        const menuWidth = contextMenuWidth(items);
+        const menuHeight = contextMenuHeight(items);
+        const origin = { left: contextMenu.left, top: contextMenu.top };
+        if (event.button === 0) {
+          const itemIndex = contextMenuItemAtClick(
+            event.x,
+            event.y,
+            origin,
+            items.length,
+            menuWidth,
+          );
+          if (itemIndex >= 0) {
+            setContextMenuIndex(itemIndex);
+            const path = contextMenu.path;
+            setContextMenu(null);
+            applyContextMenuItem(items[itemIndex]?.id, path);
+            return;
+          }
+          if (isContextMenuHit(event.x, event.y, origin, menuWidth, menuHeight)) {
+            return;
+          }
+          setContextMenu(null);
+          return;
+        }
+      }
+
+      if (event.button === 2) {
+        if (
+          overviewOpen ||
+          leftPickerOpen ||
+          newFileOpen ||
+          renameTarget ||
+          deleteConfirm ||
+          commentOpen ||
+          goToLineOpen ||
+          searchOpen
+        ) {
+          return;
+        }
+        if (
+          filePaneWidth > 0 &&
+          event.x >= 1 &&
+          event.x <= filePaneWidth &&
+          event.y >= 1 + fileHeaderHeight &&
+          event.y <= fileHeaderHeight + fileListHeight
+        ) {
+          const rowIndex = event.y - 1 - fileHeaderHeight + fileScroll;
+          if (rowIndex >= 0 && rowIndex < visibleFileRows.length) {
+            const row = visibleFileRows[rowIndex];
+            if (row?.node.kind === 'dir' || row?.node.kind === 'file') {
+              openRowContextMenu(
+                row.node.kind,
+                row.node.path,
+                event.x,
+                event.y,
+                rowIndex,
+              );
+              return;
+            }
+          }
+        }
+        if (contextMenu) setContextMenu(null);
+        return;
+      }
+
+      if (event.button !== 0) return;
+
       if (
         !overviewOpen &&
         !leftPickerOpen &&
+        !contextMenu &&
         filePaneWidth > 0 &&
         isSplitBorderHit(event.x, event.y, filePaneWidth, contentHeight)
       ) {
@@ -1448,7 +1853,10 @@ export function App({
     },
     [
       columns,
+      commentOpen,
       contentHeight,
+      contextMenu,
+      deleteConfirm,
       diffHeight,
       diffPaneWidth,
       diffScroll,
@@ -1462,11 +1870,18 @@ export function App({
       fileTabs.close,
       fileTabs.pin,
       fileTabs.tabs,
+      goToLineOpen,
       leftPickerOpen,
       maxDiffScroll,
       maxFileScroll,
+      newFileOpen,
+      applyContextMenuItem,
+      openRowContextMenu,
       overviewOpen,
+      renameTarget,
+      rows,
       scrollBarLayout,
+      searchOpen,
       searchWord,
       selectedFile,
       selectFileRow,
@@ -1506,6 +1921,82 @@ export function App({
     // Always quit on Ctrl+C (exitOnCtrlC is disabled so we own this).
     if (key.ctrl && input === 'c') {
       quitApp();
+      return;
+    }
+
+    if (contextMenu) {
+      if (key.escape) {
+        setContextMenu(null);
+        return;
+      }
+      if (key.return) {
+        confirmContextMenu();
+        return;
+      }
+      if (key.downArrow) {
+        setContextMenuIndex((i) =>
+          Math.min(contextMenuItems.length - 1, i + 1),
+        );
+        return;
+      }
+      if (key.upArrow) {
+        setContextMenuIndex((i) => Math.max(0, i - 1));
+        return;
+      }
+      return;
+    }
+
+    if (deleteConfirm) {
+      if (key.escape) {
+        setDeleteConfirm(null);
+        return;
+      }
+      if (key.return) {
+        void submitDelete();
+        return;
+      }
+      return;
+    }
+
+    if (renameTarget) {
+      if (key.escape) {
+        setRenameTarget(null);
+        setRenameDraft('');
+        return;
+      }
+      if (key.return) {
+        void submitRename();
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setRenameDraft((draft) => draft.slice(0, -1));
+        return;
+      }
+      if (input.length === 1 && !key.ctrl && !key.meta && input >= ' ') {
+        setRenameDraft((draft) => draft + input);
+        return;
+      }
+      return;
+    }
+
+    if (newFileOpen) {
+      if (key.escape) {
+        setNewFileOpen(false);
+        setNewFileDraft('');
+        return;
+      }
+      if (key.return) {
+        void submitNewFile();
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setNewFileDraft((draft) => draft.slice(0, -1));
+        return;
+      }
+      if (input.length === 1 && !key.ctrl && !key.meta && input >= ' ') {
+        setNewFileDraft((draft) => draft + input);
+        return;
+      }
       return;
     }
 
@@ -1729,6 +2220,10 @@ export function App({
       setOverviewIndex(0);
       setCommentOpen(false);
       setGoToLineOpen(false);
+      setNewFileOpen(false);
+      setDeleteConfirm(null);
+    setRenameTarget(null);
+      setContextMenu(null);
       setThemeMenuOpen(false);
       setBgPickerOpen(false);
       setHlPickerOpen(false);
@@ -1784,6 +2279,7 @@ export function App({
       if (!filePaneCollapsed && focus === 'files' && !leftPickerOpen) {
         setFocus('diff');
       }
+      setContextMenu(null);
       setFilePaneCollapsed((collapsed) => !collapsed);
       return;
     }
@@ -1852,6 +2348,20 @@ export function App({
         (currentRow?.node.kind === 'file' && input === ' ')
       ) {
         selectRow(fileRowIndex, true);
+      } else if (
+        input === 'a' &&
+        filePaneWidth > 0 &&
+        (currentRow?.node.kind === 'dir' || currentRow?.node.kind === 'file')
+      ) {
+        // Place the menu on the selected row (same coords as a click there).
+        const rowY = 1 + fileHeaderHeight + (fileRowIndex - fileScroll);
+        openRowContextMenu(
+          currentRow.node.kind,
+          currentRow.node.path,
+          Math.min(filePaneWidth, 2),
+          Math.max(1, Math.min(rows, rowY)),
+          fileRowIndex,
+        );
       }
       return;
     }
@@ -1926,7 +2436,13 @@ export function App({
   });
 
   return (
-    <Box key={screenEpoch} flexDirection="column" width={columns} height={rows}>
+    <Box
+      key={screenEpoch}
+      flexDirection="column"
+      width={columns}
+      height={rows}
+      position="relative"
+    >
       {overviewOpen ? (
         <ReviewOverview
           comments={sortedReviewComments}
@@ -2020,6 +2536,10 @@ export function App({
                 !searchOpen &&
                 !commentOpen &&
                 !goToLineOpen &&
+                !newFileOpen &&
+                !renameTarget &&
+                !deleteConfirm &&
+                !contextMenu &&
                 !themeMenuOpen &&
                 !bgPickerOpen &&
                 !hlPickerOpen
@@ -2044,6 +2564,27 @@ export function App({
         <CommentBar
           draft={commentDraft}
           editing={commentEditing}
+          theme={theme}
+          width={columns}
+        />
+      ) : newFileOpen ? (
+        <NewFileBar
+          dirPath={newFileDirPath}
+          draft={newFileDraft}
+          theme={theme}
+          width={columns}
+        />
+      ) : renameTarget ? (
+        <RenameBar
+          kind={renameTarget.kind}
+          draft={renameDraft}
+          theme={theme}
+          width={columns}
+        />
+      ) : deleteConfirm ? (
+        <DeleteConfirmBar
+          kind={deleteConfirm.kind}
+          path={deleteConfirm.path}
           theme={theme}
           width={columns}
         />
@@ -2072,6 +2613,8 @@ export function App({
           themeMenuOpen={themeMenuOpen}
           bgPickerOpen={bgPickerOpen}
           hlPickerOpen={hlPickerOpen}
+          contextMenuOpen={Boolean(contextMenu)}
+          contextMenuHint="↑/↓:select Enter:ok Esc:cancel"
           showUnedited={showUnedited}
           scopeToggle={
             includeUncommittedToggleBase
@@ -2082,6 +2625,19 @@ export function App({
           }
         />
       )}
+      {contextMenu ? (
+        <Box
+          position="absolute"
+          left={contextMenu.left}
+          top={contextMenu.top}
+        >
+          <ContextMenu
+            items={contextMenuItems}
+            selectedIndex={contextMenuIndex}
+            theme={theme}
+          />
+        </Box>
+      ) : null}
     </Box>
   );
 }

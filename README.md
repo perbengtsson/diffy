@@ -83,6 +83,8 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | Click file | Open / focus as preview |
 | Double-click file or preview tab | Pin tab |
 | Click directory | Fold / unfold |
+| Right-click directory / `a` on directory | Context menu → **New file**, **Rename folder**, **Delete folder** |
+| Right-click file / `a` on file | Context menu → **Rename file**, **Delete file** |
 | Click **All/Diff** (files pane header) | Toggle diffs-only ↔ full repo tree (same as `d`) |
 | Click diff line | Move cursor |
 | Double-click word in diff | Find that word (replaces query if Find is open) |
@@ -105,6 +107,7 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | `←` / `→` | Fold dirs (files) or switch tabs (diff; `←` on first tab returns to files) |
 | `Enter` | Pin tab (file); toggle fold (dir) |
 | `Space` / `→` | Open / focus diff (file); toggle fold (dir) |
+| `a` | Action menu on the selected file or folder (same as right-click) |
 | Double-click | Pin tab (file list or preview tab) |
 | `w` | Close active tab |
 | `g` | Go to line (enter source line number) |

@@ -64,9 +64,27 @@ describe('parseMouseEvent', () => {
     assert.equal(parseMouseEvent('\x1b[<68;3;3M')?.kind, 'wheel'); // shift+wheel up
   });
 
-  it('ignores middle/right presses', () => {
+  it('parses a right click (button 2)', () => {
+    assert.deepEqual(parseMouseEvent('\x1b[<2;12;4M'), {
+      kind: 'click',
+      x: 12,
+      y: 4,
+      button: 2,
+    });
+  });
+
+  it('parses a right release (button 2)', () => {
+    assert.deepEqual(parseMouseEvent('\x1b[<2;12;4m'), {
+      kind: 'release',
+      x: 12,
+      y: 4,
+      button: 2,
+    });
+  });
+
+  it('ignores middle presses and right drag', () => {
     assert.equal(parseMouseEvent('\x1b[<1;3;3M'), null);
-    assert.equal(parseMouseEvent('\x1b[<2;3;3M'), null);
+    assert.equal(parseMouseEvent('\x1b[<34;3;3M'), null); // right + motion
   });
 });
 

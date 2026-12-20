@@ -13,6 +13,10 @@ type Props = {
   themeMenuOpen?: boolean;
   bgPickerOpen?: boolean;
   hlPickerOpen?: boolean;
+  /** File-list context menu (right-click) is open. */
+  contextMenuOpen?: boolean;
+  /** Hint text while the context menu is open (e.g. Enter:new file). */
+  contextMenuHint?: string;
   /** When true, file list includes unchanged files; `d` toggles diffs-only. */
   showUnedited?: boolean;
   /**
@@ -34,6 +38,8 @@ export function StatusBar({
   themeMenuOpen = false,
   bgPickerOpen = false,
   hlPickerOpen = false,
+  contextMenuOpen = false,
+  contextMenuHint = 'Enter:select Esc:cancel',
   showUnedited = true,
   scopeToggle = null,
 }: Props) {
@@ -45,13 +51,15 @@ export function StatusBar({
         ? ' u:all'
         : '';
   const keys =
-    bgPickerOpen || hlPickerOpen
-      ? '↑/↓:preview Enter:apply Esc:back'
-      : themeMenuOpen
-        ? '↑/↓:select Enter:open b:bg h:syntax Esc:cancel'
-        : focus === 'files'
-          ? `Shift+↑/↓:change ${diffsKey}${scopeKey} Tab:diff h:hide w:close l:copy f:find o:review t:themes q:quit r:refresh`
-          : `Shift+↑/↓:change c:comment g:line l:copy f:find o:review t:themes h:files Tab:files w:close q:quit r:refresh${scopeKey}`;
+    contextMenuOpen
+      ? contextMenuHint
+      : bgPickerOpen || hlPickerOpen
+        ? '↑/↓:preview Enter:apply Esc:back'
+        : themeMenuOpen
+          ? '↑/↓:select Enter:open b:bg h:syntax Esc:cancel'
+          : focus === 'files'
+            ? `Shift+↑/↓:change ${diffsKey}${scopeKey} a:action Tab:diff h:hide w:close l:copy f:find o:review t:themes q:quit r:refresh`
+            : `Shift+↑/↓:change c:comment g:line l:copy f:find o:review t:themes h:files Tab:files w:close q:quit r:refresh${scopeKey}`;
 
   return (
     <Box width={width}>

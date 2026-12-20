@@ -83,3 +83,38 @@ export function prune(
   const next = tabs[Math.min(Math.max(oldIndex, 0), tabs.length - 1)] ?? tabs[0];
   return withActive(tabs, next.path);
 }
+
+/** Rewrite tab paths after a file/folder rename (`from` → `to`). */
+export function remap(
+  state: FileTabsState,
+  from: string,
+  to: string,
+  remapPath: (path: string, from: string, to: string) => string,
+): FileTabsState {
+  const tabs = state.tabs.map((t) => ({
+    ...t,
+    path: remapPath(t.path, from, to),
+  }));
+  const activePath = state.activePath
+    ? remapPath(state.activePath, from, to)
+    : null;
+  return withActive(tabs, activePath);
+}
+
+/** Drop tabs whose path equals `root` or lives under it. */
+export function closeUnder(
+  state: FileTabsState,
+  root: string,
+  isUnder: (path: string, root: string) => boolean,
+): FileTabsState {
+  const tabs = state.tabs.filter((t) => !isUnder(t.path, root));
+  if (tabs.length === 0) return EMPTY_FILE_TABS;
+
+  if (state.activePath && !isUnder(state.activePath, root)) {
+    return withActive(tabs, state.activePath);
+  }
+
+  const oldIndex = state.tabs.findIndex((t) => t.path === state.activePath);
+  const next = tabs[Math.min(Math.max(oldIndex, 0), tabs.length - 1)] ?? tabs[0];
+  return withActive(tabs, next?.path ?? null);
+}

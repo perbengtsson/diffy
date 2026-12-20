@@ -4,12 +4,15 @@ import {
   activate as activateTab,
   activateRelative as activateRelativeTab,
   close as closeTab,
+  closeUnder as closeUnderTab,
   pin as pinTab,
   preview as previewTab,
   prune as pruneTabs,
+  remap as remapTabs,
   type FileTab,
   type FileTabsState,
 } from '../files/tabs.js';
+import { pathIsUnder, remapPathPrefix } from '../files/pathRemap.js';
 
 export type UseFileTabs = {
   tabs: FileTab[];
@@ -20,6 +23,8 @@ export type UseFileTabs = {
   activateRelative: (delta: -1 | 1) => void;
   close: (path?: string) => void;
   prune: (existingPaths: ReadonlySet<string>) => void;
+  remap: (from: string, to: string) => void;
+  closeUnder: (root: string) => void;
 };
 
 export function useFileTabs(
@@ -51,6 +56,14 @@ export function useFileTabs(
     setState((s) => pruneTabs(s, existingPaths));
   }, []);
 
+  const remap = useCallback((from: string, to: string) => {
+    setState((s) => remapTabs(s, from, to, remapPathPrefix));
+  }, []);
+
+  const closeUnder = useCallback((root: string) => {
+    setState((s) => closeUnderTab(s, root, pathIsUnder));
+  }, []);
+
   return {
     tabs: state.tabs,
     activePath: state.activePath,
@@ -60,5 +73,7 @@ export function useFileTabs(
     activateRelative,
     close,
     prune,
+    remap,
+    closeUnder,
   };
 }
