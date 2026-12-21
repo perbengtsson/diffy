@@ -1122,9 +1122,27 @@ export function App({
   );
 
   const openInDefaultApp = useCallback(async () => {
+    // Files-pane highlight can be a folder; selectedFile is the active tab only.
+    if (focus === 'files') {
+      const row = visibleFileRows[fileRowIndex];
+      if (row?.node.kind === 'dir') {
+        await openPathInDefaultApp(row.node.path);
+        return;
+      }
+      if (row?.node.kind === 'file') {
+        if (row.node.file?.status === 'deleted') {
+          setNotice(null);
+          setError('Cannot open a deleted file');
+          return;
+        }
+        await openPathInDefaultApp(row.node.path);
+        return;
+      }
+    }
+
     if (!selectedFile) {
       setNotice(null);
-      setError('Select a file to open');
+      setError('Select a file or folder to open');
       return;
     }
     if (selectedFile.status === 'deleted') {
@@ -1133,7 +1151,13 @@ export function App({
       return;
     }
     await openPathInDefaultApp(selectedFile.path);
-  }, [openPathInDefaultApp, selectedFile]);
+  }, [
+    fileRowIndex,
+    focus,
+    openPathInDefaultApp,
+    selectedFile,
+    visibleFileRows,
+  ]);
 
   const contextMenuItems: ReadonlyArray<ContextMenuItem> = contextMenu
     ? contextMenu.kind === 'dir'
