@@ -110,7 +110,6 @@ import {
   buildAncestorDirs,
   buildDirEditStatuses,
   buildInitialCollapsedDirs,
-  findFirstEditedIndex,
   findRowIndexForPath,
   findRowIndexForNodePath,
   flattenFileTree,
@@ -140,7 +139,6 @@ import { pathIsUnder, remapPathPrefix } from './files/pathRemap.js';
 import { buildChangeSummary } from './files/summary.js';
 import {
   EMPTY_FILE_TABS,
-  preview,
 } from './files/tabs.js';
 import {
   pruneTabViews,
@@ -303,14 +301,7 @@ export function App({
   viewStateRef.current = { cursorLine, diffScroll };
   const selectedPathRef = useRef<string | undefined>(undefined);
 
-  const firstEditedIdx = findFirstEditedIndex(initialSnapshot.files);
-  const initialPath =
-    firstEditedIdx >= 0
-      ? initialSnapshot.files[firstEditedIdx]?.path
-      : undefined;
-  const fileTabs = useFileTabs(
-    initialPath ? preview(EMPTY_FILE_TABS, initialPath) : EMPTY_FILE_TABS,
-  );
+  const fileTabs = useFileTabs(EMPTY_FILE_TABS);
 
   const refreshingRef = useRef(false);
   const pendingRefreshRef = useRef(false);
