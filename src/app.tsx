@@ -103,6 +103,7 @@ import {
   registerClick,
 } from './mouse/doubleClick.js';
 import { workingTreeLineForEdit } from './editor/editorCommand.js';
+import { openExternal } from './editor/openExternal.js';
 import { runExternalEditor } from './editor/runExternalEditor.js';
 import {
   buildFileTree,
@@ -1108,6 +1109,41 @@ export function App({
     snapshot.repoRoot,
   ]);
 
+  const openPathInDefaultApp = useCallback(
+    async (relPath: string) => {
+      const absPath = join(snapshot.repoRoot, relPath);
+      try {
+        await access(absPath);
+      } catch {
+        setNotice(null);
+        setError(`Path not found: ${relPath}`);
+        return;
+      }
+
+      setError(null);
+      const result = await openExternal(absPath);
+      if (!result.ok) {
+        setNotice(null);
+        setError(result.error);
+      }
+    },
+    [snapshot.repoRoot],
+  );
+
+  const openInDefaultApp = useCallback(async () => {
+    if (!selectedFile) {
+      setNotice(null);
+      setError('Select a file to open');
+      return;
+    }
+    if (selectedFile.status === 'deleted') {
+      setNotice(null);
+      setError('Cannot open a deleted file');
+      return;
+    }
+    await openPathInDefaultApp(selectedFile.path);
+  }, [openPathInDefaultApp, selectedFile]);
+
   const contextMenuItems: ReadonlyArray<ContextMenuItem> = contextMenu
     ? contextMenu.kind === 'dir'
       ? DIR_CONTEXT_MENU_ITEMS
@@ -1218,7 +1254,9 @@ export function App({
 
   const applyContextMenuItem = useCallback(
     (itemId: string | undefined, path: string) => {
-      if (itemId === 'new-file') {
+      if (itemId === 'open') {
+        void openPathInDefaultApp(path);
+      } else if (itemId === 'new-file') {
         openNewFilePrompt(path);
       } else if (itemId === 'rename-file') {
         openRenamePrompt('file', path);
@@ -1230,7 +1268,12 @@ export function App({
         openDeleteConfirm('dir', path);
       }
     },
-    [openDeleteConfirm, openNewFilePrompt, openRenamePrompt],
+    [
+      openDeleteConfirm,
+      openNewFilePrompt,
+      openPathInDefaultApp,
+      openRenamePrompt,
+    ],
   );
 
   const confirmContextMenu = useCallback(() => {
@@ -2061,7 +2104,7 @@ export function App({
     }
 
     if (overviewOpen) {
-      if (key.escape || input === 'o') {
+      if (key.escape || input === 'v') {
         setOverviewOpen(false);
         return;
       }
@@ -2233,18 +2276,23 @@ export function App({
       return;
     }
 
-    if (input === 'o') {
+    if (input === 'v') {
       setOverviewOpen(true);
       setOverviewIndex(0);
       setCommentOpen(false);
       setGoToLineOpen(false);
       setNewFileOpen(false);
       setDeleteConfirm(null);
-    setRenameTarget(null);
+      setRenameTarget(null);
       setContextMenu(null);
       setThemeMenuOpen(false);
       setBgPickerOpen(false);
       setHlPickerOpen(false);
+      return;
+    }
+
+    if (input === 'o') {
+      void openInDefaultApp();
       return;
     }
 

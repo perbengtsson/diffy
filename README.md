@@ -60,7 +60,7 @@ Arrow navigation in the file list opens a dim **preview** tab (leftmost) until t
 
 ### Line comments & reviews
 
-Press `c` on a diff line to add or edit a comment (empty + Enter deletes). Commented lines show a gutter marker. Press `o` for a review overview (Enter jumps to a comment). Quit with `q` (or Ctrl+C) to print the compiled markdown review (cyan), copy the plain text to the clipboard, and show a resume command.
+Press `c` on a diff line to add or edit a comment (empty + Enter deletes). Commented lines show a gutter marker. Press `v` for a review overview (Enter jumps to a comment). Quit with `q` (or Ctrl+C) to print the compiled markdown review (cyan), copy the plain text to the clipboard, and show a resume command.
 
 Clipboard copy uses OSC 52 when the terminal supports it, then `pbcopy` (macOS), `wl-copy` / `xclip` / `xsel` (Linux), or a GTK fallback when those tools are missing. On Linux it also fills the PRIMARY selection so middle-click paste works in native terminals.
 
@@ -83,8 +83,8 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | Click file | Open / focus as preview |
 | Double-click file or preview tab | Pin tab |
 | Click directory | Fold / unfold |
-| Right-click directory / `a` on directory | Context menu → **New file**, **Rename folder**, **Delete folder** |
-| Right-click file / `a` on file | Context menu → **Rename file**, **Delete file** |
+| Right-click directory / `a` on directory | Context menu → **Open**, **New file**, **Rename folder**, **Delete folder** |
+| Right-click file / `a` on file | Context menu → **Open**, **Rename file**, **Delete file** |
 | Click **All/Diff** (files pane header) | Toggle diffs-only ↔ full repo tree (same as `d`) |
 | Click diff line | Move cursor |
 | Double-click word in diff | Find that word (replaces query if Find is open) |
@@ -113,12 +113,13 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | `g` | Go to line (enter source line number) |
 | `l` | Copy `@path:line` for the current diff line |
 | `e` | Edit current file in `$VISUAL` / `$EDITOR` at the cursor line |
+| `o` | Open current file in the OS default app (`open` / `xdg-open`) |
 | `f` | Find in file (Tab toggles all files; `↑`/`↓` cycle matches) |
 | `PgUp` / `PgDn` | Page up/down in diff |
 | `Shift+↓` / `Shift+↑` | Jump to next/previous change block (across files) |
 | `j` / `k` | Same as Shift+↓ / Shift+↑ |
 | `c` | Comment / edit comment on current line (diff focus) |
-| `o` | Review overview (list comments; Enter jumps) |
+| `v` | Review overview (list comments; Enter jumps) |
 | `t` | Themes (diff background, syntax highlight, file icons) |
 | `h` | Collapse / expand the files pane |
 | `d` | Toggle diffs-only file list (changed files only ↔ full repo tree) |

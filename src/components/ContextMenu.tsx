@@ -7,12 +7,14 @@ export type ContextMenuItem = {
 };
 
 export const DIR_CONTEXT_MENU_ITEMS: ReadonlyArray<ContextMenuItem> = [
+  { id: 'open', label: 'Open' },
   { id: 'new-file', label: 'New file' },
   { id: 'rename-folder', label: 'Rename folder' },
   { id: 'delete-folder', label: 'Delete folder' },
 ];
 
 export const FILE_CONTEXT_MENU_ITEMS: ReadonlyArray<ContextMenuItem> = [
+  { id: 'open', label: 'Open' },
   { id: 'rename-file', label: 'Rename file' },
   { id: 'delete-file', label: 'Delete file' },
 ];
