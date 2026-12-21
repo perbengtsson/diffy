@@ -9,6 +9,9 @@ import type { Theme } from '../theme.js';
 /** Same yellow wash as DiffView search matches. */
 const SEARCH_HIT_BG = 'yellow';
 const SEARCH_HIT_FG = 'black';
+/** Cyan wash for the row tied to a bottom-bar file action prompt. */
+const ACTION_TARGET_BG = 'cyan';
+const ACTION_TARGET_FG = 'black';
 /** Beige for directory fold markers (not git-status colored). */
 const FOLDER_MARKER_FG = '#E8C47A';
 
@@ -25,6 +28,8 @@ type Props = {
   searchHitPaths?: ReadonlySet<string>;
   /** Directories that contain a search-hit file. */
   dirsWithSearchHits?: ReadonlySet<string>;
+  /** Path of the row involved in a bottom-bar action (rename/new/delete). */
+  actionTargetPath?: string | null;
   /** Show Nerd Font file/folder icons instead of chevron fold markers. */
   icons?: boolean;
 };
@@ -55,6 +60,7 @@ export function FileList({
   dirEditStatuses,
   searchHitPaths,
   dirsWithSearchHits,
+  actionTargetPath = null,
   icons = false,
 }: Props) {
   const innerHeight = Math.max(1, height);
@@ -80,11 +86,14 @@ export function FileList({
         visible.map((row, i) => {
           const index = scrollOffset + i;
           const selected = index === selectedRowIndex;
+          const isActionTarget =
+            actionTargetPath !== null && row.node.path === actionTargetPath;
           const file = row.node.file;
           const isSearchHit =
-            row.node.kind === 'dir'
+            !isActionTarget &&
+            (row.node.kind === 'dir'
               ? (dirsWithSearchHits?.has(row.node.path) ?? false)
-              : (searchHitPaths?.has(row.node.path) ?? false);
+              : (searchHitPaths?.has(row.node.path) ?? false));
           const dirStatus =
             row.node.kind === 'dir'
               ? dirEditStatuses.get(row.node.path)
@@ -127,24 +136,28 @@ export function FileList({
             file && highlighted
               ? file.status
               : dirStatus;
-          const color = selected
-            ? theme.selectedFg
-            : isSearchHit
-              ? SEARCH_HIT_FG
-              : editStatus
-                ? statusColor(editStatus, theme)
-                : theme.tabPreviewFg;
-          const backgroundColor = selected
-            ? theme.selectedBg
-            : isSearchHit
-              ? SEARCH_HIT_BG
-              : undefined;
+          const color = isActionTarget
+            ? ACTION_TARGET_FG
+            : selected
+              ? theme.selectedFg
+              : isSearchHit
+                ? SEARCH_HIT_FG
+                : editStatus
+                  ? statusColor(editStatus, theme)
+                  : theme.tabPreviewFg;
+          const backgroundColor = isActionTarget
+            ? ACTION_TARGET_BG
+            : selected
+              ? theme.selectedBg
+              : isSearchHit
+                ? SEARCH_HIT_BG
+                : undefined;
 
           const isDir = row.node.kind === 'dir';
-          const boldLabel = isDir || highlighted || isSearchHit;
+          const boldLabel = isDir || highlighted || isSearchHit || isActionTarget;
           // Prefix colors ignore git status: beige folds, typed file icons.
           const prefixColor =
-            selected || isSearchHit
+            isActionTarget || selected || isSearchHit
               ? color
               : isDir
                 ? FOLDER_MARKER_FG

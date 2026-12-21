@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { ActionPromptBar } from './ActionPromptBar.js';
 import type { Theme } from '../theme.js';
 
 type Props = {
@@ -11,15 +11,13 @@ type Props = {
 export function NewFileBar({ dirPath, draft, theme, width }: Props) {
   const folder = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
   return (
-    <Box width={width}>
-      <Text bold color={theme.statusFg}>
-        New file in {folder}{' '}
-        <Text color={theme.defaultFg}>{draft}</Text>
-        <Text color={theme.hunkHeaderFg}>▮</Text>
-        <Text dimColor color={theme.dimFg}>
-          {' '}| Enter:create Esc:cancel
-        </Text>
-      </Text>
-    </Box>
+    <ActionPromptBar
+      label={`New file in ${folder}`}
+      value={draft}
+      hint="Enter:create Esc:cancel"
+      showCursor
+      theme={theme}
+      width={width}
+    />
   );
 }

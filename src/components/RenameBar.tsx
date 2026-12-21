@@ -1,4 +1,4 @@
-import { Box, Text } from 'ink';
+import { ActionPromptBar } from './ActionPromptBar.js';
 import type { Theme } from '../theme.js';
 
 type Props = {
@@ -9,17 +9,14 @@ type Props = {
 };
 
 export function RenameBar({ kind, draft, theme, width }: Props) {
-  const label = kind === 'dir' ? 'Rename folder:' : 'Rename file:';
   return (
-    <Box width={width}>
-      <Text bold color={theme.statusFg}>
-        {label}{' '}
-        <Text color={theme.defaultFg}>{draft}</Text>
-        <Text color={theme.hunkHeaderFg}>▮</Text>
-        <Text dimColor color={theme.dimFg}>
-          {' '}| Enter:rename Esc:cancel
-        </Text>
-      </Text>
-    </Box>
+    <ActionPromptBar
+      label={kind === 'dir' ? 'Rename folder:' : 'Rename file:'}
+      value={draft}
+      hint="Enter:rename Esc:cancel"
+      showCursor
+      theme={theme}
+      width={width}
+    />
   );
 }

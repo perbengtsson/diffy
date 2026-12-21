@@ -175,6 +175,15 @@ export function findRowIndexForPath(rows: FileTreeRow[], path: string | undefine
   return idx >= 0 ? idx : 0;
 }
 
+/** Index of a file or directory row by path, or `-1` when missing. */
+export function findRowIndexForNodePath(
+  rows: FileTreeRow[],
+  path: string | undefined,
+): number {
+  if (!path) return -1;
+  return rows.findIndex((row) => row.node.path === path);
+}
+
 export function toggleDirCollapsed(
   collapsedDirs: ReadonlySet<string>,
   dirPath: string,

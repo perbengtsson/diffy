@@ -111,6 +111,7 @@ import {
   buildInitialCollapsedDirs,
   findFirstEditedIndex,
   findRowIndexForPath,
+  findRowIndexForNodePath,
   flattenFileTree,
   flattenFilesInTreeOrder,
   expandDirsForPath,
@@ -1113,6 +1114,12 @@ export function App({
       : FILE_CONTEXT_MENU_ITEMS
     : DIR_CONTEXT_MENU_ITEMS;
 
+  const fileActionPromptOpen =
+    newFileOpen || renameTarget !== null || deleteConfirm !== null;
+  const actionTargetPath = renameTarget?.path
+    ?? deleteConfirm?.path
+    ?? (newFileOpen ? newFileDirPath : null);
+
   const dismissOverlaysForPrompt = useCallback(() => {
     setContextMenu(null);
     setCommentOpen(false);
@@ -1125,6 +1132,16 @@ export function App({
     setError(null);
   }, []);
 
+  const focusActionTargetRow = useCallback(
+    (path: string) => {
+      setFocus('files');
+      ensureFileVisibleRef.current = path;
+      const idx = findRowIndexForNodePath(visibleFileRows, path);
+      if (idx >= 0) setFileRowIndex(idx);
+    },
+    [visibleFileRows],
+  );
+
   const openNewFilePrompt = useCallback(
     (dirPath: string) => {
       dismissOverlaysForPrompt();
@@ -1133,8 +1150,9 @@ export function App({
       setNewFileDirPath(dirPath);
       setNewFileDraft('');
       setNewFileOpen(true);
+      focusActionTargetRow(dirPath);
     },
-    [dismissOverlaysForPrompt],
+    [dismissOverlaysForPrompt, focusActionTargetRow],
   );
 
   const openRenamePrompt = useCallback(
@@ -1144,8 +1162,9 @@ export function App({
       setNewFileOpen(false);
       setRenameTarget({ kind, path });
       setRenameDraft(basename(path));
+      focusActionTargetRow(path);
     },
-    [dismissOverlaysForPrompt],
+    [dismissOverlaysForPrompt, focusActionTargetRow],
   );
 
   const openDeleteConfirm = useCallback(
@@ -1154,8 +1173,9 @@ export function App({
       setNewFileOpen(false);
       setRenameTarget(null);
       setDeleteConfirm({ kind, path });
+      focusActionTargetRow(path);
     },
-    [dismissOverlaysForPrompt],
+    [dismissOverlaysForPrompt, focusActionTargetRow],
   );
 
   /** Open the dir/file action menu near an SGR (1-based) point. */
@@ -1560,6 +1580,8 @@ export function App({
   const handleMouseEvent = useCallback(
     (event: MouseEvent) => {
       if (editorOpenRef.current) return;
+      // Bottom-bar file actions own the UI until Enter/Esc.
+      if (fileActionPromptOpen) return;
       if (event.kind === 'wheel') {
         const delta =
           event.direction === 'down' ? WHEEL_SCROLL_LINES : -WHEEL_SCROLL_LINES;
@@ -1652,9 +1674,7 @@ export function App({
         if (
           overviewOpen ||
           leftPickerOpen ||
-          newFileOpen ||
-          renameTarget ||
-          deleteConfirm ||
+          fileActionPromptOpen ||
           commentOpen ||
           goToLineOpen ||
           searchOpen
@@ -1852,16 +1872,17 @@ export function App({
       }
     },
     [
+      applyContextMenuItem,
       columns,
       commentOpen,
       contentHeight,
       contextMenu,
-      deleteConfirm,
       diffHeight,
       diffPaneWidth,
       diffScroll,
       diffWrapLayout,
       displayLines,
+      fileActionPromptOpen,
       fileHeaderHeight,
       fileListHeight,
       filePaneWidth,
@@ -1874,11 +1895,8 @@ export function App({
       leftPickerOpen,
       maxDiffScroll,
       maxFileScroll,
-      newFileOpen,
-      applyContextMenuItem,
       openRowContextMenu,
       overviewOpen,
-      renameTarget,
       rows,
       scrollBarLayout,
       searchOpen,
@@ -2501,6 +2519,7 @@ export function App({
                     dirEditStatuses={dirEditStatuses}
                     searchHitPaths={searchHitPaths}
                     dirsWithSearchHits={dirsWithSearchHits}
+                    actionTargetPath={actionTargetPath}
                     icons={icons}
                   />
                   <FileSummary
@@ -2536,9 +2555,7 @@ export function App({
                 !searchOpen &&
                 !commentOpen &&
                 !goToLineOpen &&
-                !newFileOpen &&
-                !renameTarget &&
-                !deleteConfirm &&
+                !fileActionPromptOpen &&
                 !contextMenu &&
                 !themeMenuOpen &&
                 !bgPickerOpen &&
