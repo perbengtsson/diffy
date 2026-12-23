@@ -59,9 +59,14 @@ import {
   copyToClipboard,
 } from './review/clipboard.js';
 import {
+  classifyCommentFreshness,
+  type CommentFreshness,
+} from './review/freshness.js';
+import {
   commentedLineKeysForPath,
   findComment,
   persistSession,
+  removeComment,
   resolveLineTarget,
   upsertComment,
 } from './review/store.js';
@@ -249,6 +254,9 @@ export function App({
   const [goToLineDraft, setGoToLineDraft] = useState('');
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [overviewIndex, setOverviewIndex] = useState(0);
+  const [commentFreshness, setCommentFreshness] = useState<
+    Map<string, CommentFreshness>
+  >(() => new Map());
   const [contextMenu, setContextMenu] = useState<{
     kind: 'dir' | 'file';
     path: string;
@@ -394,6 +402,55 @@ export function App({
       Math.min(i, Math.max(0, sortedReviewComments.length - 1)),
     );
   }, [sortedReviewComments.length]);
+
+  useEffect(() => {
+    if (!overviewOpen) return;
+    let cancelled = false;
+
+    void (async () => {
+      const paths = [
+        ...new Set(sortedReviewComments.map((comment) => comment.path)),
+      ];
+      const linesByPath = new Map<string, DisplayLine[]>();
+
+      for (const path of paths) {
+        const file = snapshot.files.find((entry) => entry.path === path);
+        if (!file || file.isBinary) {
+          linesByPath.set(path, []);
+          continue;
+        }
+        try {
+          linesByPath.set(
+            path,
+            await buildDisplayLines(file, snapshot.mode, snapshot.repoRoot),
+          );
+        } catch {
+          linesByPath.set(path, []);
+        }
+      }
+
+      if (cancelled) return;
+
+      const next = new Map<string, CommentFreshness>();
+      for (const comment of sortedReviewComments) {
+        next.set(
+          comment.id,
+          classifyCommentFreshness(comment, linesByPath.get(comment.path) ?? []),
+        );
+      }
+      setCommentFreshness(next);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    overviewOpen,
+    sortedReviewComments,
+    snapshot.files,
+    snapshot.mode,
+    snapshot.repoRoot,
+  ]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1021,6 +1078,42 @@ export function App({
       }
     });
   }, [cursorLine, displayLines, selectedFile]);
+
+  const copyReviewToClipboard = useCallback(() => {
+    const plain = compileReview(reviewSessionRef.current);
+    if (!plain) {
+      setNotice(null);
+      setError('No review comments to copy');
+      return;
+    }
+    void copyToClipboard(plain).then((ok) => {
+      if (ok) {
+        setError(null);
+        setNotice('Copied review to clipboard');
+      } else {
+        setNotice(null);
+        setError(`Could not copy to clipboard.${clipboardInstallHint()}`);
+      }
+    });
+  }, []);
+
+  const removeOverviewComment = useCallback(() => {
+    const comment = sortedReviewComments[overviewIndex];
+    if (!comment) return;
+    setReviewSession((session) => {
+      const next = removeComment(session, comment.id);
+      reviewSessionRef.current = next;
+      return next;
+    });
+    setCommentFreshness((prev) => {
+      if (!prev.has(comment.id)) return prev;
+      const next = new Map(prev);
+      next.delete(comment.id);
+      return next;
+    });
+    setError(null);
+    setNotice(`Removed comment on ${comment.path}:${comment.line}`);
+  }, [overviewIndex, sortedReviewComments]);
 
   const openPathInEditor = useCallback(
     async (absPath: string, line?: number) => {
@@ -2127,6 +2220,14 @@ export function App({
         quitApp();
         return;
       }
+      if (input === 'y') {
+        copyReviewToClipboard();
+        return;
+      }
+      if (key.delete || key.backspace) {
+        removeOverviewComment();
+        return;
+      }
       if (key.downArrow) {
         if (sortedReviewComments.length === 0) return;
         setOverviewIndex((i) =>
@@ -2336,6 +2437,11 @@ export function App({
       return;
     }
 
+    if (input === 'y') {
+      copyReviewToClipboard();
+      return;
+    }
+
     if (input === 'e') {
       void openInExternalEditor();
       return;
@@ -2530,6 +2636,7 @@ export function App({
           selectedIndex={overviewIndex}
           height={contentHeight}
           width={columns}
+          freshnessById={commentFreshness}
           theme={theme}
           branch={reviewSession.branch}
           date={reviewSession.date}

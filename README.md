@@ -60,7 +60,7 @@ Arrow navigation in the file list opens a dim **preview** tab (leftmost) until t
 
 ### Line comments & reviews
 
-Press `c` on a diff line to add or edit a comment (empty + Enter deletes). Commented lines show a gutter marker. Press `v` for a review overview (Enter jumps to a comment). Quit with `q` (or Ctrl+C) to print the compiled markdown review (cyan), copy the plain text to the clipboard, and show a resume command.
+Press `c` on a diff line to add or edit a comment (empty + Enter deletes). Commented lines show a gutter marker. Press `v` for a review overview (Enter jumps to a comment; Delete/Backspace removes the selected comment). Overview rows mark stale anchors: `!` outdated (line text changed), `~` moved (snippet elsewhere), `?` missing (gone from the current diff). Press `y` to copy the compiled markdown review to the clipboard without quitting. Quit with `q` (or Ctrl+C) to print the review (cyan), copy it to the clipboard, and show a resume command.
 
 Clipboard copy uses OSC 52 when the terminal supports it, then `pbcopy` (macOS), `wl-copy` / `xclip` / `xsel` (Linux), or a GTK fallback when those tools are missing. On Linux it also fills the PRIMARY selection so middle-click paste works in native terminals.
 
@@ -119,7 +119,9 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | `Shift+↓` / `Shift+↑` | Jump to next/previous change block (across files) |
 | `j` / `k` | Same as Shift+↓ / Shift+↑ |
 | `c` | Comment / edit comment on current line (diff focus) |
-| `v` | Review overview (list comments; Enter jumps) |
+| `v` | Review overview (list comments; Enter jumps; Delete removes) |
+| `Delete` / `Backspace` | Remove selected comment (review overview) |
+| `y` | Copy compiled review markdown to clipboard (without quitting) |
 | `t` | Themes (diff background, syntax highlight, file icons) |
 | `h` | Collapse / expand the files pane |
 | `d` | Toggle diffs-only file list (changed files only ↔ full repo tree) |

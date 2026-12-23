@@ -11,6 +11,7 @@ import {
   findComment,
   openOrCreateSession,
   persistSession,
+  removeComment,
   resolveLineTarget,
   resolveResumePath,
   reviewBasename,
@@ -150,6 +151,28 @@ describe('upsertComment', () => {
     });
     assert.ok(findComment(s, 'a.ts', 'old', 1));
     assert.equal(commentKey('a.ts', 'old', 1), `a.ts\0old\0${1}`);
+  });
+
+  it('removeComment drops by id', () => {
+    let s = upsertComment(base, {
+      path: 'a.ts',
+      side: 'new',
+      line: 2,
+      body: 'keep',
+      snippet: 'a',
+    });
+    s = upsertComment(s, {
+      path: 'b.ts',
+      side: 'new',
+      line: 3,
+      body: 'drop',
+      snippet: 'b',
+    });
+    const dropId = s.comments.find((c) => c.path === 'b.ts')!.id;
+    s = removeComment(s, dropId);
+    assert.equal(s.comments.length, 1);
+    assert.equal(s.comments[0]!.body, 'keep');
+    assert.equal(removeComment(s, 'missing-id'), s);
   });
 });
 

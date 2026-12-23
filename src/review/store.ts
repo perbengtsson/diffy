@@ -173,6 +173,16 @@ export function upsertComment(
   return { ...session, comments: [...without, comment] };
 }
 
+/** Remove a comment by id. No-op when the id is absent. */
+export function removeComment(
+  session: ReviewSession,
+  id: string,
+): ReviewSession {
+  const comments = session.comments.filter((c) => c.id !== id);
+  if (comments.length === session.comments.length) return session;
+  return { ...session, comments };
+}
+
 export async function loadSession(path: string): Promise<ReviewSession | null> {
   try {
     const raw = await readFile(path, 'utf8');
