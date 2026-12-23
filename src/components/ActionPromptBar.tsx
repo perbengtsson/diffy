@@ -1,4 +1,5 @@
 import { Box, Text } from 'ink';
+import { clampCaret, fitValueAroundCaret } from '../prompt/textField.js';
 import type { Theme } from '../theme.js';
 
 type Props = {
@@ -12,8 +13,10 @@ type Props = {
   width: number;
   /** Color for `value` (defaults to selectedFg). */
   valueColor?: string;
-  /** Show the caret after `value`. */
+  /** Show the caret in the value. */
   showCursor?: boolean;
+  /** Caret index into `value` (defaults to end). */
+  cursorIndex?: number;
 };
 
 /**
@@ -28,32 +31,44 @@ export function ActionPromptBar({
   width,
   valueColor,
   showCursor = false,
+  cursorIndex,
 }: Props) {
   const prefix = `${label} `;
-  const cursor = showCursor ? '▮' : '';
+  const caretGlyph = showCursor ? '▮' : '';
   const hintText = ` | ${hint}`;
-  const budget = Math.max(0, width - prefix.length - cursor.length - hintText.length);
-  const shown =
-    value.length > budget
-      ? budget <= 1
-        ? '…'
-        : `${value.slice(0, budget - 1)}…`
-      : value;
+  const budget = Math.max(
+    0,
+    width - prefix.length - caretGlyph.length - hintText.length,
+  );
+  const caret = clampCaret(value, cursorIndex ?? value.length);
+  const { before, after } = showCursor
+    ? fitValueAroundCaret(value, caret, budget)
+    : {
+        before:
+          value.length > budget
+            ? budget <= 1
+              ? '…'
+              : `${value.slice(0, budget - 1)}…`
+            : value,
+        after: '',
+      };
+  const color = valueColor ?? theme.selectedFg;
 
   return (
     <Box width={width} backgroundColor={theme.selectedBg}>
       <Text bold color={theme.selectedFg} backgroundColor={theme.selectedBg}>
         {prefix}
-        <Text
-          bold
-          color={valueColor ?? theme.selectedFg}
-          backgroundColor={theme.selectedBg}
-        >
-          {shown}
+        <Text bold color={color} backgroundColor={theme.selectedBg}>
+          {before}
         </Text>
         {showCursor ? (
           <Text bold color={theme.hunkHeaderFg} backgroundColor={theme.selectedBg}>
-            {cursor}
+            {caretGlyph}
+          </Text>
+        ) : null}
+        {after ? (
+          <Text bold color={color} backgroundColor={theme.selectedBg}>
+            {after}
           </Text>
         ) : null}
         <Text bold color={theme.selectedFg} backgroundColor={theme.selectedBg}>

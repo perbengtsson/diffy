@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { fitValueAroundCaret } from '../prompt/textField.js';
 
 /** Mirrors ActionPromptBar truncation so the hint always fits. */
 function fitValue(
@@ -8,15 +9,27 @@ function fitValue(
   hint: string,
   width: number,
   showCursor: boolean,
+  cursorIndex?: number,
 ): string {
   const prefix = `${label} `;
-  const cursor = showCursor ? '▮' : '';
+  const caretGlyph = showCursor ? '▮' : '';
   const hintText = ` | ${hint}`;
-  const budget = Math.max(0, width - prefix.length - cursor.length - hintText.length);
-  if (value.length > budget) {
-    return budget <= 1 ? '…' : `${value.slice(0, budget - 1)}…`;
+  const budget = Math.max(
+    0,
+    width - prefix.length - caretGlyph.length - hintText.length,
+  );
+  if (!showCursor) {
+    if (value.length > budget) {
+      return budget <= 1 ? '…' : `${value.slice(0, budget - 1)}…`;
+    }
+    return value;
   }
-  return value;
+  const { before, after } = fitValueAroundCaret(
+    value,
+    cursorIndex ?? value.length,
+    budget,
+  );
+  return `${before}${caretGlyph}${after}`;
 }
 
 describe('ActionPromptBar truncation', () => {
@@ -34,7 +47,14 @@ describe('ActionPromptBar truncation', () => {
   it('leaves short values unchanged', () => {
     assert.equal(
       fitValue('Rename file:', 'a.ts', 'Enter:rename Esc:cancel', 80, true),
-      'a.ts',
+      'a.ts▮',
+    );
+  });
+
+  it('places the caret inside the value', () => {
+    assert.equal(
+      fitValue('Rename file:', 'hello.ts', 'Enter:rename Esc:cancel', 80, true, 5),
+      'hello▮.ts',
     );
   });
 });

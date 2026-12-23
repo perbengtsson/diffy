@@ -79,6 +79,14 @@ import {
 import { buildDisplayLines } from './diff/expand.js';
 import { findDisplayLineIndexByNumber } from './diff/goToLine.js';
 import type { DisplayLine } from './diff/types.js';
+import {
+  backspaceChar,
+  deleteChar,
+  insertChar,
+  moveCaret,
+  moveCaretTo,
+  type TextFieldState,
+} from './prompt/textField.js';
 import { wordAtColumn } from './diff/wordAt.js';
 import {
   DIFF_GUTTER_WIDTH,
@@ -267,11 +275,13 @@ export function App({
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [newFileDirPath, setNewFileDirPath] = useState('');
   const [newFileDraft, setNewFileDraft] = useState('');
+  const [newFileCaret, setNewFileCaret] = useState(0);
   const [renameTarget, setRenameTarget] = useState<{
     kind: 'file' | 'dir';
     path: string;
   } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [renameCaret, setRenameCaret] = useState(0);
   const [deleteConfirm, setDeleteConfirm] = useState<{
     kind: 'file' | 'dir';
     path: string;
@@ -1293,6 +1303,7 @@ export function App({
       setRenameTarget(null);
       setNewFileDirPath(dirPath);
       setNewFileDraft('');
+      setNewFileCaret(0);
       setNewFileOpen(true);
       focusActionTargetRow(dirPath);
     },
@@ -1305,11 +1316,23 @@ export function App({
       setDeleteConfirm(null);
       setNewFileOpen(false);
       setRenameTarget({ kind, path });
-      setRenameDraft(basename(path));
+      const name = basename(path);
+      setRenameDraft(name);
+      setRenameCaret(name.length);
       focusActionTargetRow(path);
     },
     [dismissOverlaysForPrompt, focusActionTargetRow],
   );
+
+  const applyRenameField = useCallback((next: TextFieldState) => {
+    setRenameDraft(next.text);
+    setRenameCaret(next.caret);
+  }, []);
+
+  const applyNewFileField = useCallback((next: TextFieldState) => {
+    setNewFileDraft(next.text);
+    setNewFileCaret(next.caret);
+  }, []);
 
   const openDeleteConfirm = useCallback(
     (kind: 'file' | 'dir', path: string) => {
@@ -2131,18 +2154,40 @@ export function App({
       if (key.escape) {
         setRenameTarget(null);
         setRenameDraft('');
+        setRenameCaret(0);
         return;
       }
       if (key.return) {
         void submitRename();
         return;
       }
-      if (key.backspace || key.delete) {
-        setRenameDraft((draft) => draft.slice(0, -1));
+      const field = { text: renameDraft, caret: renameCaret };
+      if (key.leftArrow) {
+        applyRenameField(moveCaret(field, -1));
+        return;
+      }
+      if (key.rightArrow) {
+        applyRenameField(moveCaret(field, 1));
+        return;
+      }
+      if (key.ctrl && input === 'a') {
+        applyRenameField(moveCaretTo(field, 0));
+        return;
+      }
+      if (key.ctrl && input === 'e') {
+        applyRenameField(moveCaretTo(field, field.text.length));
+        return;
+      }
+      if (key.backspace) {
+        applyRenameField(backspaceChar(field));
+        return;
+      }
+      if (key.delete) {
+        applyRenameField(deleteChar(field));
         return;
       }
       if (input.length === 1 && !key.ctrl && !key.meta && input >= ' ') {
-        setRenameDraft((draft) => draft + input);
+        applyRenameField(insertChar(field, input));
         return;
       }
       return;
@@ -2152,18 +2197,40 @@ export function App({
       if (key.escape) {
         setNewFileOpen(false);
         setNewFileDraft('');
+        setNewFileCaret(0);
         return;
       }
       if (key.return) {
         void submitNewFile();
         return;
       }
-      if (key.backspace || key.delete) {
-        setNewFileDraft((draft) => draft.slice(0, -1));
+      const field = { text: newFileDraft, caret: newFileCaret };
+      if (key.leftArrow) {
+        applyNewFileField(moveCaret(field, -1));
+        return;
+      }
+      if (key.rightArrow) {
+        applyNewFileField(moveCaret(field, 1));
+        return;
+      }
+      if (key.ctrl && input === 'a') {
+        applyNewFileField(moveCaretTo(field, 0));
+        return;
+      }
+      if (key.ctrl && input === 'e') {
+        applyNewFileField(moveCaretTo(field, field.text.length));
+        return;
+      }
+      if (key.backspace) {
+        applyNewFileField(backspaceChar(field));
+        return;
+      }
+      if (key.delete) {
+        applyNewFileField(deleteChar(field));
         return;
       }
       if (input.length === 1 && !key.ctrl && !key.meta && input >= ' ') {
-        setNewFileDraft((draft) => draft + input);
+        applyNewFileField(insertChar(field, input));
         return;
       }
       return;
@@ -2758,6 +2825,7 @@ export function App({
         <NewFileBar
           dirPath={newFileDirPath}
           draft={newFileDraft}
+          cursorIndex={newFileCaret}
           theme={theme}
           width={columns}
         />
@@ -2765,6 +2833,7 @@ export function App({
         <RenameBar
           kind={renameTarget.kind}
           draft={renameDraft}
+          cursorIndex={renameCaret}
           theme={theme}
           width={columns}
         />
