@@ -13,6 +13,8 @@ export type ReviewComment = {
   path: string;
   side: ReviewSide;
   line: number;
+  /** Inclusive end file line when the comment spans a range; omit for single-line. */
+  endLine?: number;
   body: string;
   snippet: string;
   updatedAt: string;
@@ -32,6 +34,8 @@ export type ReviewSession = {
 export type LineTarget = {
   side: ReviewSide;
   line: number;
+  /** Inclusive end file line when spanning a range; omit for single-line. */
+  endLine?: number;
   snippet: string;
   otherLine?: number;
 };

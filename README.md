@@ -60,7 +60,7 @@ Arrow navigation in the file list opens a dim **preview** tab (leftmost) until t
 
 ### Line comments & reviews
 
-Press `c` on a diff line to add or edit a comment (empty + Enter deletes). Commented lines show a gutter marker. Press `v` for a review overview (Enter jumps to a comment; Delete/Backspace removes the selected comment). Overview rows mark stale anchors: `!` outdated (line text changed), `~` moved (snippet elsewhere), `?` missing (gone from the current diff). Press `y` to copy the compiled markdown review to the clipboard without quitting. Quit with `q` (or Ctrl+C) to print the review (cyan), copy it to the clipboard, and show a resume command.
+Press `c` on a diff line (or multi-line selection) to add or edit a comment (empty + Enter deletes). Range comments use a line span (e.g. `L23–L27`). Commented lines show a gutter marker. Select lines by click-dragging in the diff, or press `s` then `↑`/`↓` to extend (Esc clears). Press `v` for a review overview (Enter jumps to a comment; Delete/Backspace removes the selected comment). Overview rows mark stale anchors: `!` outdated (line text changed), `~` moved (snippet elsewhere), `?` missing (gone from the current diff). Press `y` to copy the compiled markdown review to the clipboard without quitting. Quit with `q` (or Ctrl+C) to print the review (cyan), copy it to the clipboard, and show a resume command.
 
 Clipboard copy uses OSC 52 when the terminal supports it, then `pbcopy` (macOS), `wl-copy` / `xclip` / `xsel` (Linux), or a GTK fallback when those tools are missing. On Linux it also fills the PRIMARY selection so middle-click paste works in native terminals.
 
@@ -86,7 +86,8 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | Right-click directory / `a` on directory | Context menu → **Open**, **New file**, **Rename folder**, **Delete folder** |
 | Right-click file / `a` on file | Context menu → **Open**, **Rename file**, **Delete file** |
 | Click **All/Diff** (files pane header) | Toggle diffs-only ↔ full repo tree (same as `d`) |
-| Click diff line | Move cursor |
+| Click diff line | Move cursor (single-line selection) |
+| Drag across diff lines | Multi-line selection |
 | Double-click word in diff | Find that word (replaces query if Find is open) |
 | Click tab / tab × | Activate / close |
 | Wheel | Scroll files or diff |
@@ -95,7 +96,7 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 
 ### Agent helpers
 
-- `l` — copy `@path:line` for the current diff line (agent paste).
+- `l` — copy `@path:line` or `@path:start-end` for the current selection (agent paste).
 - `e` — edit the current file in `$VISUAL` / `$EDITOR` (default `nano`) at the cursor line.
 
 ## Keys
@@ -111,14 +112,16 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | Double-click | Pin tab (file list or preview tab) |
 | `w` | Close active tab |
 | `g` | Go to line (enter source line number) |
-| `l` | Copy `@path:line` for the current diff line |
+| `l` | Copy `@path:line` or `@path:start-end` for the current selection |
 | `e` | Edit current file in `$VISUAL` / `$EDITOR` at the cursor line |
 | `o` | Open current file in the OS default app (`open` / `xdg-open`) |
 | `f` | Find in file (Tab toggles all files; `↑`/`↓` cycle matches) |
 | `PgUp` / `PgDn` | Page up/down in diff |
 | `Shift+↓` / `Shift+↑` | Jump to next/previous change block (across files) |
 | `j` / `k` | Same as Shift+↓ / Shift+↑ |
-| `c` | Comment / edit comment on current line (diff focus) |
+| `s` then `↑`/`↓` | Arm select-extend, then grow the line selection (Esc clears) |
+| `Ctrl+S` | Commit dialog (`git add -A` + `git commit -m`) |
+| `c` | Comment / edit comment on current line or selection (diff focus) |
 | `v` | Review overview (list comments; Enter jumps; Delete removes) |
 | `Delete` / `Backspace` | Remove selected comment (review overview) |
 | `y` | Copy compiled review markdown to clipboard (without quitting) |
@@ -127,5 +130,5 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | `d` | Toggle diffs-only file list (changed files only ↔ full repo tree) |
 | `u` | With `--base --include-uncommitted`: toggle all ↔ uncommitted-only |
 | `r` | Refresh |
-| `Esc` | Cancel overlay (comment, find, go-to-line, themes, overview) |
+| `Esc` | Cancel overlay (comment, commit, find, go-to-line, themes, overview) |
 | `q` / `Ctrl+C` | Quit (prints + copies review when there are comments; shows resume command) |

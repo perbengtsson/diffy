@@ -13,6 +13,7 @@ import {
   persistSession,
   removeComment,
   resolveLineTarget,
+  resolveRangeTarget,
   resolveResumePath,
   reviewBasename,
   reviewFilePath,
@@ -98,6 +99,52 @@ describe('resolveLineTarget', () => {
   it('rejects headers', () => {
     assert.equal(
       resolveLineTarget({ kind: 'hunk-header', content: '@@' } as DisplayLine),
+      null,
+    );
+  });
+});
+
+describe('resolveRangeTarget', () => {
+  const lines: DisplayLine[] = [
+    { kind: 'context', content: 'a', oldLineNo: 10, newLineNo: 10 },
+    { kind: 'delete', content: 'old', oldLineNo: 11 },
+    { kind: 'add', content: 'new1', newLineNo: 11 },
+    { kind: 'add', content: 'new2', newLineNo: 12 },
+    { kind: 'context', content: 'b', oldLineNo: 13, newLineNo: 13 },
+  ];
+
+  it('prefers new-file line numbers over deletes', () => {
+    assert.deepEqual(resolveRangeTarget(lines, 1, 3), {
+      side: 'new',
+      line: 11,
+      endLine: 12,
+      snippet: 'old\nnew1\nnew2',
+    });
+  });
+
+  it('uses old lines for deletes-only selections', () => {
+    assert.deepEqual(resolveRangeTarget(lines, 1, 1), {
+      side: 'old',
+      line: 11,
+      snippet: 'old',
+    });
+  });
+
+  it('omits endLine for a single file line', () => {
+    assert.deepEqual(resolveRangeTarget(lines, 2, 2), {
+      side: 'new',
+      line: 11,
+      snippet: 'new1',
+    });
+  });
+
+  it('returns null when no resolvable lines', () => {
+    assert.equal(
+      resolveRangeTarget(
+        [{ kind: 'hunk-header', content: '@@' } as DisplayLine],
+        0,
+        0,
+      ),
       null,
     );
   });
@@ -221,6 +268,22 @@ describe('compileReview', () => {
     assert.match(md, /### L5 \(context; old L3\)/);
     assert.match(md, /Line anchors:.*\(context\).*unchanged/);
   });
+
+  it('formats line ranges in headings and multi-line snippets', () => {
+    let s = emptySession('/r', 'main', '2026-07-18-1024');
+    s = upsertComment(s, {
+      path: 'a.ts',
+      side: 'new',
+      line: 23,
+      endLine: 27,
+      body: 'span note',
+      snippet: 'one\ntwo',
+    });
+    const md = compileReview(s);
+    assert.match(md, /### L23–L27 \(new\)/);
+    assert.match(md, /> one\n> two/);
+    assert.match(md, /span note/);
+  });
 });
 
 describe('resumeCommand', () => {
@@ -335,6 +398,23 @@ describe('commentedLineKeysForPath', () => {
     const keys = commentedLineKeysForPath(s, 'a.ts');
     assert.ok(keys.has('new:5'));
     assert.equal(commentedLineKeysForPath(s, 'b.ts').size, 0);
+  });
+
+  it('marks every line in a range', () => {
+    let s = emptySession('/r', 'main', '2026-07-18-1024');
+    s = upsertComment(s, {
+      path: 'a.ts',
+      side: 'new',
+      line: 3,
+      endLine: 5,
+      body: 'x',
+      snippet: 'y',
+    });
+    const keys = commentedLineKeysForPath(s, 'a.ts');
+    assert.ok(keys.has('new:3'));
+    assert.ok(keys.has('new:4'));
+    assert.ok(keys.has('new:5'));
+    assert.equal(keys.size, 3);
   });
 });
 

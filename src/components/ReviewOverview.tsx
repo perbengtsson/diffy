@@ -74,7 +74,11 @@ export function ReviewOverview({
               freshness === 'ok' ? '' : ` [${freshnessLabel(freshness)}]`;
             const preview =
               c.body.length > 60 ? `${c.body.slice(0, 59)}…` : c.body;
-            const row = `${marker} ${c.path}:${c.line} (${c.side})${status}  ${preview}`;
+            const lineLabel =
+              c.endLine !== undefined && c.endLine !== c.line
+                ? `${Math.min(c.line, c.endLine)}-${Math.max(c.line, c.endLine)}`
+                : String(c.line);
+            const row = `${marker} ${c.path}:${lineLabel} (${c.side})${status}  ${preview}`;
             const text =
               row.length > width ? `${row.slice(0, Math.max(1, width - 1))}…` : row;
             const warnColor = freshnessColor(freshness, theme);

@@ -72,12 +72,38 @@ export function emptySession(
   };
 }
 
+/** Normalize optional endLine to a concrete inclusive end (single-line → line). */
+export function commentEndLine(comment: {
+  line: number;
+  endLine?: number;
+}): number {
+  return comment.endLine ?? comment.line;
+}
+
 export function commentKey(
   path: string,
   side: ReviewComment['side'],
   line: number,
+  endLine?: number,
 ): string {
-  return `${path}\0${side}\0${line}`;
+  const end = endLine ?? line;
+  if (end === line) return `${path}\0${side}\0${line}`;
+  return `${path}\0${side}\0${line}\0${end}`;
+}
+
+function sameCommentAnchor(
+  comment: ReviewComment,
+  path: string,
+  side: ReviewComment['side'],
+  line: number,
+  endLine?: number,
+): boolean {
+  return (
+    comment.path === path &&
+    comment.side === side &&
+    comment.line === line &&
+    commentEndLine(comment) === (endLine ?? line)
+  );
 }
 
 export function findComment(
@@ -85,9 +111,10 @@ export function findComment(
   path: string,
   side: ReviewComment['side'],
   line: number,
+  endLine?: number,
 ): ReviewComment | undefined {
-  return session.comments.find(
-    (c) => c.path === path && c.side === side && c.line === line,
+  return session.comments.find((c) =>
+    sameCommentAnchor(c, path, side, line, endLine),
   );
 }
 
@@ -130,6 +157,54 @@ export function resolveLineTarget(line: DisplayLine): LineTarget | null {
   return null;
 }
 
+/**
+ * Resolve a contiguous display-line selection to a file line span.
+ * Prefers new-file line numbers (add/context with newLineNo); deletes-only
+ * selections use old-file lines.
+ */
+export function resolveRangeTarget(
+  lines: readonly DisplayLine[],
+  startIdx: number,
+  endIdx: number,
+): LineTarget | null {
+  if (lines.length === 0) return null;
+  const lo = Math.max(0, Math.min(startIdx, endIdx));
+  const hi = Math.min(lines.length - 1, Math.max(startIdx, endIdx));
+  if (lo > hi) return null;
+
+  const slice = lines.slice(lo, hi + 1);
+  const preferred: LineTarget[] = [];
+  const deletes: LineTarget[] = [];
+
+  for (const line of slice) {
+    const target = resolveLineTarget(line);
+    if (!target) continue;
+    if (target.side === 'old') {
+      deletes.push(target);
+    } else {
+      preferred.push(target);
+    }
+  }
+
+  const chosen = preferred.length > 0 ? preferred : deletes;
+  if (chosen.length === 0) return null;
+
+  const nums = chosen.map((t) => t.line);
+  const line = Math.min(...nums);
+  const end = Math.max(...nums);
+  const first = chosen[0]!;
+
+  return {
+    side: first.side,
+    line,
+    ...(end !== line ? { endLine: end } : {}),
+    snippet: slice.map((l) => l.content).join('\n'),
+    ...(end === line && first.otherLine !== undefined
+      ? { otherLine: first.otherLine }
+      : {}),
+  };
+}
+
 function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -141,6 +216,7 @@ export function upsertComment(
     path: string;
     side: ReviewComment['side'];
     line: number;
+    endLine?: number;
     body: string;
     snippet: string;
     otherLine?: number;
@@ -148,22 +224,31 @@ export function upsertComment(
   },
 ): ReviewSession {
   const body = input.body.trim();
+  const endLine = input.endLine;
   const without = session.comments.filter(
-    (c) =>
-      !(c.path === input.path && c.side === input.side && c.line === input.line),
+    (c) => !sameCommentAnchor(c, input.path, input.side, input.line, endLine),
   );
 
   if (!body) {
     return { ...session, comments: without };
   }
 
-  const existing = findComment(session, input.path, input.side, input.line);
+  const existing = findComment(
+    session,
+    input.path,
+    input.side,
+    input.line,
+    endLine,
+  );
   const updatedAt = (input.now ?? new Date()).toISOString();
   const comment: ReviewComment = {
     id: existing?.id ?? newId(),
     path: input.path,
     side: input.side,
     line: input.line,
+    ...(endLine !== undefined && endLine !== input.line
+      ? { endLine }
+      : {}),
     body,
     snippet: input.snippet,
     updatedAt,
@@ -324,8 +409,10 @@ export function commentedLineKeysForPath(
 ): Set<string> {
   const keys = new Set<string>();
   for (const c of session.comments) {
-    if (c.path === path) {
-      keys.add(`${c.side}:${c.line}`);
+    if (c.path !== path) continue;
+    const end = commentEndLine(c);
+    for (let n = c.line; n <= end; n++) {
+      keys.add(`${c.side}:${n}`);
     }
   }
   return keys;

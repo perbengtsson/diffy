@@ -21,14 +21,24 @@ export function resumeCommand(reviewPath: string): string {
   return `diffy --resume ${name}`;
 }
 
+function lineSpanLabel(c: ReviewComment): string {
+  if (c.endLine !== undefined && c.endLine !== c.line) {
+    const start = Math.min(c.line, c.endLine);
+    const end = Math.max(c.line, c.endLine);
+    return `L${start}–L${end}`;
+  }
+  return `L${c.line}`;
+}
+
 function commentHeading(c: ReviewComment): string {
+  const span = lineSpanLabel(c);
   if (c.side === 'context') {
     if (c.otherLine !== undefined) {
-      return `### L${c.line} (context; old L${c.otherLine})`;
+      return `### ${span} (context; old L${c.otherLine})`;
     }
-    return `### L${c.line} (context)`;
+    return `### ${span} (context)`;
   }
-  return `### L${c.line} (${c.side})`;
+  return `### ${span} (${c.side})`;
 }
 
 const LEGEND =
@@ -51,7 +61,9 @@ export function compileReview(session: ReviewSession): string {
     for (const c of comments) {
       lines.push(commentHeading(c));
       if (c.snippet) {
-        lines.push(`> ${c.snippet}`);
+        for (const snipLine of c.snippet.split('\n')) {
+          lines.push(`> ${snipLine}`);
+        }
       }
       lines.push(c.body, '');
     }

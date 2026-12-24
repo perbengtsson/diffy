@@ -27,6 +27,8 @@ type Props = {
   /** Visual-row scroll offset (accounts for soft-wrapped lines). */
   scrollOffset: number;
   cursorLine: number;
+  /** Inclusive display-line selection range (multi-line highlight). */
+  selectedRange?: readonly [number, number] | null;
   height: number;
   width: number;
   focused: boolean;
@@ -219,8 +221,10 @@ function renderGutter(
   highlight?: SearchHighlightStyle,
   hasComment?: boolean,
   showLineNumbers = true,
+  rowBackground?: string,
+  rowForeground?: string,
 ) {
-  const backgroundColor = highlight?.bg;
+  const backgroundColor = highlight?.bg ?? rowBackground;
   if (!showLineNumbers) {
     return (
       <Text backgroundColor={backgroundColor}>
@@ -232,22 +236,30 @@ function renderGutter(
     <>
       <Text
         bold={bold}
-        color={highlight ? highlight.fg : gutterColor(line, 'old', theme)}
+        color={
+          highlight ? highlight.fg : (rowForeground ?? gutterColor(line, 'old', theme))
+        }
         backgroundColor={backgroundColor}
       >
         {formatLineNo(line.oldLineNo, 4)}
       </Text>
       <Text
         bold={bold}
-        color={highlight ? highlight.fg : gutterColor(line, 'new', theme)}
+        color={
+          highlight ? highlight.fg : (rowForeground ?? gutterColor(line, 'new', theme))
+        }
         backgroundColor={backgroundColor}
       >
         {formatLineNo(line.newLineNo, 4)}
       </Text>
       <Text
         backgroundColor={backgroundColor}
-        color={hasComment ? theme.hunkHeaderFg : undefined}
-        dimColor={!hasComment}
+        color={
+          hasComment
+            ? theme.hunkHeaderFg
+            : rowForeground
+        }
+        dimColor={!hasComment && !rowForeground}
       >
         {hasComment ? '●' : ' '}
       </Text>
@@ -338,6 +350,8 @@ function renderLineContent(
   highlightSchemaId: string,
   searchQuery: string | undefined,
   searchHighlight?: 'match' | 'active',
+  rowBackground?: string,
+  rowForeground?: string,
 ) {
   const offset = wrapSegmentOffset(wrapRow, contentWidth);
   const segment = line.content.slice(offset, offset + contentWidth);
@@ -346,6 +360,9 @@ function renderLineContent(
   const bold = !isUneditedLine(line.kind);
   const highlight = searchStyle(searchHighlight);
   const diffBg = diffBackground(line, theme);
+  // Selection/cursor wash wins for unchanged rows; add/delete keep their diff tint.
+  const contentBg = diffBg ?? rowBackground;
+  const contextFg = rowForeground ?? theme.contextFg;
 
   if (tokens) {
     const prepared = sliceRenderTokens(
@@ -362,19 +379,27 @@ function renderLineContent(
       case 'add':
         return (
           <>
-            {renderTokens(body, { bold, backgroundColor: diffBg })}
-            {renderLinePadding(usedWidth, contentWidth, diffBg)}
+            {renderTokens(body, { bold, backgroundColor: contentBg })}
+            {renderLinePadding(usedWidth, contentWidth, contentBg)}
           </>
         );
       case 'delete':
         return (
           <>
-            {renderTokens(body, { bold, backgroundColor: diffBg })}
-            {renderLinePadding(usedWidth, contentWidth, diffBg)}
+            {renderTokens(body, { bold, backgroundColor: contentBg })}
+            {renderLinePadding(usedWidth, contentWidth, contentBg)}
           </>
         );
       case 'context':
-        return renderTokens(body, { defaultColor: theme.contextFg });
+        return (
+          <>
+            {renderTokens(body, {
+              defaultColor: contextFg,
+              backgroundColor: contentBg,
+            })}
+            {renderLinePadding(usedWidth, contentWidth, contentBg)}
+          </>
+        );
     }
   }
 
@@ -384,9 +409,9 @@ function renderLineContent(
         <>
           {renderTextWithSearch(segment, searchQuery ?? '', highlight, {
             bold,
-            backgroundColor: diffBg,
+            backgroundColor: contentBg,
           })}
-          {renderLinePadding(usedWidth, contentWidth, diffBg)}
+          {renderLinePadding(usedWidth, contentWidth, contentBg)}
         </>
       );
     case 'delete':
@@ -394,33 +419,39 @@ function renderLineContent(
         <>
           {renderTextWithSearch(segment, searchQuery ?? '', highlight, {
             bold,
-            backgroundColor: diffBg,
+            backgroundColor: contentBg,
           })}
-          {renderLinePadding(usedWidth, contentWidth, diffBg)}
+          {renderLinePadding(usedWidth, contentWidth, contentBg)}
         </>
       );
     case 'hunk-header':
       return (
-        <Text bold color={theme.hunkHeaderFg}>
+        <Text bold color={theme.hunkHeaderFg} backgroundColor={rowBackground}>
           {segment}
         </Text>
       );
     case 'file-header':
       return (
-        <Text bold color={theme.dimFg}>
+        <Text bold color={theme.dimFg} backgroundColor={rowBackground}>
           {segment}
         </Text>
       );
     case 'binary':
       return (
-        <Text bold color={theme.dimFg}>
+        <Text bold color={theme.dimFg} backgroundColor={rowBackground}>
           {segment}
         </Text>
       );
     default:
-      return renderTextWithSearch(segment, searchQuery ?? '', highlight, {
-        color: theme.contextFg,
-      });
+      return (
+        <>
+          {renderTextWithSearch(segment, searchQuery ?? '', highlight, {
+            color: contextFg,
+            backgroundColor: contentBg,
+          })}
+          {renderLinePadding(usedWidth, contentWidth, contentBg)}
+        </>
+      );
   }
 }
 
@@ -428,6 +459,7 @@ export function DiffView({
   lines,
   scrollOffset,
   cursorLine,
+  selectedRange = null,
   height,
   width,
   focused,
@@ -479,7 +511,14 @@ export function DiffView({
         <Box flexDirection="row" width={width} height={innerHeight}>
           <Box flexDirection="column" width={linesWidth}>
             {visible.map(({ visualRow, lineIndex, wrapRow, line }) => {
+              const inSelection =
+                focused &&
+                selectedRange !== null &&
+                selectedRange !== undefined &&
+                lineIndex >= selectedRange[0] &&
+                lineIndex <= selectedRange[1];
               const atCursor = focused && lineIndex === cursorLine;
+              const selected = inSelection || atCursor;
               const isSearchMatch = searchMatchLines?.has(lineIndex) ?? false;
               const isActiveSearch = activeSearchLine === lineIndex;
               const searchHighlight = isActiveSearch
@@ -494,22 +533,18 @@ export function DiffView({
                 wrapRow === 0 &&
                 commentKey !== null &&
                 (commentedKeys?.has(commentKey) ?? false);
+              const rowBackground =
+                selected && searchHighlight === undefined
+                  ? theme.selectedBg
+                  : undefined;
+              const rowForeground =
+                selected && searchHighlight === undefined
+                  ? theme.selectedFg
+                  : undefined;
               return (
                 <Box key={visualRow} height={1} width={linesWidth}>
                   {/* Bold only on gutter/content leaves — outer bold + gutter reset made wrap rows bold. */}
-                  <Text
-                    backgroundColor={
-                      atCursor && searchHighlight === undefined
-                        ? theme.selectedBg
-                        : undefined
-                    }
-                    color={
-                      atCursor && searchHighlight === undefined
-                        ? theme.selectedFg
-                        : undefined
-                    }
-                    wrap="truncate"
-                  >
+                  <Text wrap="truncate">
                     {renderGutter(
                       line,
                       theme,
@@ -517,6 +552,8 @@ export function DiffView({
                       highlightStyle,
                       hasComment,
                       wrapRow === 0,
+                      rowBackground,
+                      rowForeground,
                     )}
                     {renderLineContent(
                       line,
@@ -527,6 +564,8 @@ export function DiffView({
                       highlightSchemaId,
                       searchQuery,
                       searchHighlight,
+                      rowBackground,
+                      rowForeground,
                     )}
                   </Text>
                 </Box>

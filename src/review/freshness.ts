@@ -1,5 +1,5 @@
 import type { DisplayLine } from '../diff/types.js';
-import { resolveLineTarget } from './store.js';
+import { commentEndLine, resolveLineTarget } from './store.js';
 import type { ReviewComment } from './types.js';
 
 /**
@@ -16,7 +16,8 @@ function sameLineNumber(
   comment: ReviewComment,
   target: { line: number; otherLine?: number },
 ): boolean {
-  if (target.line === comment.line) return true;
+  const end = commentEndLine(comment);
+  if (target.line >= comment.line && target.line <= end) return true;
   if (comment.otherLine !== undefined && target.line === comment.otherLine) {
     return true;
   }
@@ -33,10 +34,45 @@ function sameLineNumber(
   return false;
 }
 
+/** Rebuild the display-range snippet for a ranged comment (start..end anchors). */
+function rangeSnippetFromDisplay(
+  comment: ReviewComment,
+  lines: readonly DisplayLine[],
+): string | null {
+  const endLine = commentEndLine(comment);
+  let startIdx = -1;
+  let endIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const target = resolveLineTarget(lines[i]!);
+    if (!target || target.side !== comment.side) continue;
+    if (target.line === comment.line && startIdx < 0) startIdx = i;
+    if (target.line === endLine) endIdx = i;
+  }
+  if (startIdx < 0) return null;
+  if (endIdx < 0) endIdx = startIdx;
+  const lo = Math.min(startIdx, endIdx);
+  const hi = Math.max(startIdx, endIdx);
+  return lines
+    .slice(lo, hi + 1)
+    .map((l) => l.content)
+    .join('\n');
+}
+
 export function classifyCommentFreshness(
   comment: ReviewComment,
   lines: readonly DisplayLine[],
 ): CommentFreshness {
+  const endLine = commentEndLine(comment);
+  const isRange = endLine !== comment.line;
+
+  if (isRange) {
+    const rebuilt = rangeSnippetFromDisplay(comment, lines);
+    if (rebuilt !== null) {
+      if (!comment.snippet || rebuilt === comment.snippet) return 'ok';
+      return 'outdated';
+    }
+  }
+
   let anchorSnippet: string | null = null;
   let sameLineHit = false;
   let snippetAtOtherLine = false;
@@ -63,6 +99,9 @@ export function classifyCommentFreshness(
 
   if (anchorSnippet !== null) {
     if (!comment.snippet || anchorSnippet === comment.snippet) return 'ok';
+    // Multi-line snippet vs single-line anchor: still treat as ok when start exists
+    // and we already handled true ranges above.
+    if (isRange) return 'ok';
     return 'outdated';
   }
 

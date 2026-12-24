@@ -7,6 +7,7 @@ import { FileSummary, fileSummaryHeight } from './components/FileSummary.js';
 import { DiffView } from './components/DiffView.js';
 import { SearchBar } from './components/SearchBar.js';
 import { CommentBar } from './components/CommentBar.js';
+import { CommitBar } from './components/CommitBar.js';
 import { GoToLineBar } from './components/GoToLineBar.js';
 import { NewFileBar } from './components/NewFileBar.js';
 import { RenameBar } from './components/RenameBar.js';
@@ -47,6 +48,7 @@ import {
 } from './highlight/colors.js';
 import { saveUserConfig } from './config/userConfig.js';
 import type { DiffMode, DiffSnapshot } from './git/types.js';
+import { commitAll } from './git/commit.js';
 import {
   loadDiffSnapshot,
   scopeToggleBase,
@@ -68,6 +70,7 @@ import {
   persistSession,
   removeComment,
   resolveLineTarget,
+  resolveRangeTarget,
   upsertComment,
 } from './review/store.js';
 import type { ReviewComment, ReviewSession } from './review/types.js';
@@ -241,6 +244,11 @@ export function App({
   const [fileScroll, setFileScroll] = useState(0);
   const [diffScroll, setDiffScroll] = useState(0);
   const [cursorLine, setCursorLine] = useState(0);
+  /** Display-line selection anchor (inclusive); null = no multi-line selection. */
+  const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null);
+  const [selectionEnd, setSelectionEnd] = useState<number | null>(null);
+  /** Sticky select-extend from `s`; arrows then move the selection end. */
+  const selectExtendArmedRef = useRef(false);
   const [focus, setFocus] = useState<Focus>('files');
   const [displayLines, setDisplayLines] = useState<DisplayLine[]>([]);
   const [highlightCache, setHighlightCache] = useState<LineHighlightCache | null>(null);
@@ -260,6 +268,10 @@ export function App({
   const [commentEditing, setCommentEditing] = useState(false);
   const [goToLineOpen, setGoToLineOpen] = useState(false);
   const [goToLineDraft, setGoToLineDraft] = useState('');
+  const [commitOpen, setCommitOpen] = useState(false);
+  const [commitDraft, setCommitDraft] = useState('');
+  const [commitCaret, setCommitCaret] = useState(0);
+  const [commitBusy, setCommitBusy] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [overviewIndex, setOverviewIndex] = useState(0);
   const [commentFreshness, setCommentFreshness] = useState<
@@ -308,6 +320,7 @@ export function App({
 
   const scrollbarDragRef = useRef(false);
   const splitDragRef = useRef(false);
+  const selectionDragRef = useRef(false);
   const editorOpenRef = useRef(false);
   const doubleClickRef = useRef(EMPTY_DOUBLE_CLICK);
   const ensureFileVisibleRef = useRef<string | null>(null);
@@ -405,6 +418,36 @@ export function App({
         ? commentedLineKeysForPath(reviewSession, selectedFile.path)
         : new Set<string>(),
     [reviewSession, selectedFile],
+  );
+
+  const selectedRange = useMemo((): [number, number] | null => {
+    if (selectionAnchor === null || selectionEnd === null) return null;
+    return [
+      Math.min(selectionAnchor, selectionEnd),
+      Math.max(selectionAnchor, selectionEnd),
+    ];
+  }, [selectionAnchor, selectionEnd]);
+
+  const clearLineSelection = useCallback(() => {
+    setSelectionAnchor(null);
+    setSelectionEnd(null);
+    selectExtendArmedRef.current = false;
+    selectionDragRef.current = false;
+  }, []);
+
+  const setLineSelection = useCallback((lineIndex: number) => {
+    setSelectionAnchor(lineIndex);
+    setSelectionEnd(lineIndex);
+  }, []);
+
+  const armSelectExtend = useCallback(
+    (lineIndex: number) => {
+      // Ignore repeat `s` while armed so holding s + arrows does not reset the range.
+      if (selectExtendArmedRef.current) return;
+      selectExtendArmedRef.current = true;
+      setLineSelection(lineIndex);
+    },
+    [setLineSelection],
   );
 
   useEffect(() => {
@@ -573,12 +616,18 @@ export function App({
     if (!nextPath) {
       setDiffScroll(0);
       setCursorLine(0);
+      selectExtendArmedRef.current = false;
+      setSelectionAnchor(null);
+      setSelectionEnd(null);
       return;
     }
 
     const restored = recallTabView(tabViewsRef.current, nextPath);
     setCursorLine(restored.cursorLine);
     setDiffScroll(restored.diffScroll);
+    selectExtendArmedRef.current = false;
+    setSelectionAnchor(null);
+    setSelectionEnd(null);
   }, [fileTabs.activePath]);
 
   useEffect(() => {
@@ -948,9 +997,9 @@ export function App({
       setError('Select a file to comment');
       return;
     }
-    const line = displayLines[cursorLine];
-    if (!line) return;
-    const target = resolveLineTarget(line);
+    const start = selectedRange ? selectedRange[0] : cursorLine;
+    const end = selectedRange ? selectedRange[1] : cursorLine;
+    const target = resolveRangeTarget(displayLines, start, end);
     if (!target) {
       setError('Cannot comment on this line');
       return;
@@ -960,6 +1009,7 @@ export function App({
       selectedFile.path,
       target.side,
       target.line,
+      target.endLine,
     );
     setCommentDraft(existing?.body ?? '');
     setCommentEditing(Boolean(existing));
@@ -975,7 +1025,7 @@ export function App({
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setError(null);
-  }, [cursorLine, displayLines, selectedFile]);
+  }, [cursorLine, displayLines, selectedFile, selectedRange]);
 
   const openGoToLine = useCallback(() => {
     if (!selectedFile || displayLines.length === 0) {
@@ -1065,8 +1115,9 @@ export function App({
       return;
     }
 
-    const line = displayLines[cursorLine];
-    const target = line ? resolveLineTarget(line) : null;
+    const start = selectedRange ? selectedRange[0] : cursorLine;
+    const end = selectedRange ? selectedRange[1] : cursorLine;
+    const target = resolveRangeTarget(displayLines, start, end);
     if (!target) {
       setNotice(null);
       setError(
@@ -1077,7 +1128,11 @@ export function App({
       return;
     }
 
-    const ref = formatAgentFileRef(selectedFile.path, target.line);
+    const ref = formatAgentFileRef(
+      selectedFile.path,
+      target.line,
+      target.endLine,
+    );
     void copyToClipboard(ref).then((ok) => {
       if (ok) {
         setError(null);
@@ -1087,7 +1142,7 @@ export function App({
         setError(`Could not copy to clipboard.${clipboardInstallHint()}`);
       }
     });
-  }, [cursorLine, displayLines, selectedFile]);
+  }, [cursorLine, displayLines, selectedFile, selectedRange]);
 
   const copyReviewToClipboard = useCallback(() => {
     const plain = compileReview(reviewSessionRef.current);
@@ -1269,7 +1324,10 @@ export function App({
     : DIR_CONTEXT_MENU_ITEMS;
 
   const fileActionPromptOpen =
-    newFileOpen || renameTarget !== null || deleteConfirm !== null;
+    newFileOpen ||
+    renameTarget !== null ||
+    deleteConfirm !== null ||
+    commitOpen;
   const actionTargetPath = renameTarget?.path
     ?? deleteConfirm?.path
     ?? (newFileOpen ? newFileDirPath : null);
@@ -1278,6 +1336,10 @@ export function App({
     setContextMenu(null);
     setCommentOpen(false);
     setGoToLineOpen(false);
+    setCommitOpen(false);
+    setCommitDraft('');
+    setCommitCaret(0);
+    setCommitBusy(false);
     setSearchOpen(false);
     setOverviewOpen(false);
     setThemeMenuOpen(false);
@@ -1328,6 +1390,50 @@ export function App({
     setRenameDraft(next.text);
     setRenameCaret(next.caret);
   }, []);
+
+  const applyCommitField = useCallback((next: TextFieldState) => {
+    setCommitDraft(next.text);
+    setCommitCaret(next.caret);
+  }, []);
+
+  const openCommitDialog = useCallback(() => {
+    if (commitBusy) return;
+    dismissOverlaysForPrompt();
+    setDeleteConfirm(null);
+    setNewFileOpen(false);
+    setRenameTarget(null);
+    setCommitDraft('');
+    setCommitCaret(0);
+    setCommitOpen(true);
+    setNotice(null);
+  }, [commitBusy, dismissOverlaysForPrompt]);
+
+  const submitCommit = useCallback(async () => {
+    if (commitBusy) return;
+    const message = commitDraft;
+    if (!message.trim()) {
+      setNotice(null);
+      setError('Commit message is empty');
+      return;
+    }
+    setCommitBusy(true);
+    setError(null);
+    try {
+      const result = await commitAll(snapshot.repoRoot, message);
+      if (!result.ok) {
+        setNotice(null);
+        setError(result.error);
+        return;
+      }
+      setCommitOpen(false);
+      setCommitDraft('');
+      setCommitCaret(0);
+      setNotice(result.summary);
+      await refresh();
+    } finally {
+      setCommitBusy(false);
+    }
+  }, [commitBusy, commitDraft, refresh, snapshot.repoRoot]);
 
   const applyNewFileField = useCallback((next: TextFieldState) => {
     setNewFileDraft(next.text);
@@ -1574,12 +1680,9 @@ export function App({
       setCommentOpen(false);
       return;
     }
-    const line = displayLines[cursorLine];
-    if (!line) {
-      setCommentOpen(false);
-      return;
-    }
-    const target = resolveLineTarget(line);
+    const start = selectedRange ? selectedRange[0] : cursorLine;
+    const end = selectedRange ? selectedRange[1] : cursorLine;
+    const target = resolveRangeTarget(displayLines, start, end);
     if (!target) {
       setCommentOpen(false);
       return;
@@ -1589,6 +1692,7 @@ export function App({
         path: selectedFile.path,
         side: target.side,
         line: target.line,
+        endLine: target.endLine,
         body: commentDraft,
         snippet: target.snippet,
         otherLine: target.otherLine,
@@ -1599,7 +1703,7 @@ export function App({
     });
     setCommentOpen(false);
     setCommentDraft('');
-  }, [commentDraft, cursorLine, displayLines, selectedFile]);
+  }, [commentDraft, cursorLine, displayLines, selectedFile, selectedRange]);
 
   useEffect(() => {
     const pending = pendingSearchMatchRef.current;
@@ -1785,12 +1889,30 @@ export function App({
       if (event.kind === 'release') {
         scrollbarDragRef.current = false;
         splitDragRef.current = false;
+        selectionDragRef.current = false;
         return;
       }
 
       if (event.kind === 'drag') {
         if (splitDragRef.current) {
           setFilePaneWidthUser(clampFilePaneWidth(event.x, columns));
+          return;
+        }
+        if (selectionDragRef.current && displayLines.length > 0) {
+          const visualRow = event.y - 1 - tabBarHeight + diffScroll;
+          const lineIndex = logicalLineAtVisualRow(diffWrapLayout, visualRow);
+          if (lineIndex >= 0 && lineIndex < displayLines.length) {
+            setFocus('diff');
+            setSelectionEnd(lineIndex);
+            setCursorLine(lineIndex);
+            const { start, end } = visualRowRangeForLine(
+              diffWrapLayout,
+              lineIndex,
+            );
+            setDiffScroll((s) =>
+              scrollToShowRange(s, start, end, diffHeight, maxDiffScroll),
+            );
+          }
           return;
         }
         if (!scrollbarDragRef.current || displayLines.length === 0) return;
@@ -1812,6 +1934,7 @@ export function App({
       // A fresh press ends any stuck drag (missed/nonstandard release).
       scrollbarDragRef.current = false;
       splitDragRef.current = false;
+      selectionDragRef.current = false;
 
       if (contextMenu) {
         const items =
@@ -1974,6 +2097,9 @@ export function App({
         const visualRow = event.y - 1 - tabBarHeight + diffScroll;
         const lineIndex = logicalLineAtVisualRow(diffWrapLayout, visualRow);
         if (lineIndex < 0 || lineIndex >= displayLines.length) return;
+        selectionDragRef.current = true;
+        selectExtendArmedRef.current = false;
+        setLineSelection(lineIndex);
         setCursorLine(lineIndex);
 
         const line = displayLines[lineIndex];
@@ -2026,6 +2152,8 @@ export function App({
       const row = visibleFileRows[rowIndex];
       if (!row) return;
 
+      clearLineSelection();
+
       if (row.node.kind === 'dir') {
         setFocus('files');
         setFileRowIndex(rowIndex);
@@ -2047,6 +2175,7 @@ export function App({
     },
     [
       applyContextMenuItem,
+      clearLineSelection,
       columns,
       commentOpen,
       contentHeight,
@@ -2077,6 +2206,7 @@ export function App({
       searchWord,
       selectedFile,
       selectFileRow,
+      setLineSelection,
       tabBarHeight,
       visibleFileRows,
     ],
@@ -2116,6 +2246,22 @@ export function App({
       return;
     }
 
+    // Ctrl+S opens commit (must not fall through to plain `s` select-extend).
+    if (key.ctrl && input === 's') {
+      if (
+        !commitOpen &&
+        !commentOpen &&
+        !goToLineOpen &&
+        !newFileOpen &&
+        !renameTarget &&
+        !deleteConfirm &&
+        !searchOpen
+      ) {
+        openCommitDialog();
+      }
+      return;
+    }
+
     if (contextMenu) {
       if (key.escape) {
         setContextMenu(null);
@@ -2145,6 +2291,50 @@ export function App({
       }
       if (key.return) {
         void submitDelete();
+        return;
+      }
+      return;
+    }
+
+    if (commitOpen) {
+      if (commitBusy) return;
+      if (key.escape) {
+        setCommitOpen(false);
+        setCommitDraft('');
+        setCommitCaret(0);
+        return;
+      }
+      if (key.return) {
+        void submitCommit();
+        return;
+      }
+      const field = { text: commitDraft, caret: commitCaret };
+      if (key.leftArrow) {
+        applyCommitField(moveCaret(field, -1));
+        return;
+      }
+      if (key.rightArrow) {
+        applyCommitField(moveCaret(field, 1));
+        return;
+      }
+      if (key.ctrl && input === 'a') {
+        applyCommitField(moveCaretTo(field, 0));
+        return;
+      }
+      if (key.ctrl && input === 'e') {
+        applyCommitField(moveCaretTo(field, field.text.length));
+        return;
+      }
+      if (key.backspace) {
+        applyCommitField(backspaceChar(field));
+        return;
+      }
+      if (key.delete) {
+        applyCommitField(deleteChar(field));
+        return;
+      }
+      if (input.length === 1 && !key.ctrl && !key.meta && input >= ' ') {
+        applyCommitField(insertChar(field, input));
         return;
       }
       return;
@@ -2523,6 +2713,7 @@ export function App({
       if (focus === 'files') {
         setFocus('diff');
       } else {
+        clearLineSelection();
         if (filePaneCollapsed) setFilePaneCollapsed(false);
         setFocus('files');
       }
@@ -2545,10 +2736,12 @@ export function App({
     }
 
     if ((key.shift && key.downArrow) || input === 'j') {
+      clearLineSelection();
       jumpChangeBlock(1);
       return;
     }
     if ((key.shift && key.upArrow) || input === 'k') {
+      clearLineSelection();
       jumpChangeBlock(-1);
       return;
     }
@@ -2621,6 +2814,16 @@ export function App({
     }
 
     // diff focus
+    if (key.escape && (selectExtendArmedRef.current || selectionAnchor !== null)) {
+      clearLineSelection();
+      return;
+    }
+
+    if (input === 's' && !key.ctrl && !key.meta) {
+      armSelectExtend(cursorLine);
+      return;
+    }
+
     if (input === 'c') {
       openCommentEditor();
       return;
@@ -2631,25 +2834,22 @@ export function App({
       return;
     }
 
-    if (key.downArrow) {
-      setCursorLine((c) => {
-        const next = Math.min(displayLines.length - 1, c + 1);
-        const { start, end } = visualRowRangeForLine(diffWrapLayout, next);
-        setDiffScroll((s) =>
-          scrollToShowRange(s, start, end, diffHeight, maxDiffScroll),
-        );
-        return next;
-      });
-    } else if (key.upArrow) {
-      setCursorLine((c) => {
-        const next = Math.max(0, c - 1);
-        const { start, end } = visualRowRangeForLine(diffWrapLayout, next);
-        setDiffScroll((s) =>
-          scrollToShowRange(s, start, end, diffHeight, maxDiffScroll),
-        );
-        return next;
-      });
+    if (key.downArrow || key.upArrow) {
+      const next = key.downArrow
+        ? Math.min(displayLines.length - 1, cursorLine + 1)
+        : Math.max(0, cursorLine - 1);
+      setCursorLine(next);
+      const { start, end } = visualRowRangeForLine(diffWrapLayout, next);
+      setDiffScroll((s) =>
+        scrollToShowRange(s, start, end, diffHeight, maxDiffScroll),
+      );
+      if (selectExtendArmedRef.current) {
+        setSelectionEnd(next);
+      } else {
+        clearLineSelection();
+      }
     } else if (key.pageDown) {
+      clearLineSelection();
       const pageSize = Math.max(1, diffHeight);
       setDiffScroll((s) => {
         const nextScroll = Math.min(maxDiffScroll, s + pageSize);
@@ -2664,6 +2864,7 @@ export function App({
         return nextScroll;
       });
     } else if (key.pageUp) {
+      clearLineSelection();
       const pageSize = Math.max(1, diffHeight);
       setDiffScroll((s) => {
         const nextScroll = Math.max(0, s - pageSize);
@@ -2672,6 +2873,7 @@ export function App({
         return nextScroll;
       });
     } else if (key.leftArrow) {
+      clearLineSelection();
       if (fileTabs.tabs.length === 0) {
         setFocus('files');
         return;
@@ -2683,6 +2885,7 @@ export function App({
       }
       fileTabs.activateRelative(-1);
     } else if (key.rightArrow) {
+      clearLineSelection();
       fileTabs.activateRelative(1);
     } else if (key.return && fileTabs.activePath) {
       fileTabs.pin(fileTabs.activePath);
@@ -2785,6 +2988,7 @@ export function App({
               }
               scrollOffset={diffScroll}
               cursorLine={cursorLine}
+              selectedRange={selectedRange}
               height={diffHeight}
               width={diffPaneWidth}
               focused={
@@ -2818,6 +3022,14 @@ export function App({
         <CommentBar
           draft={commentDraft}
           editing={commentEditing}
+          theme={theme}
+          width={columns}
+        />
+      ) : commitOpen ? (
+        <CommitBar
+          draft={commitDraft}
+          cursorIndex={commitCaret}
+          busy={commitBusy}
           theme={theme}
           width={columns}
         />

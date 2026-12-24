@@ -140,6 +140,46 @@ describe('classifyCommentFreshness', () => {
       'outdated',
     );
   });
+
+  it('returns ok for a matching multi-line range snippet', () => {
+    const lines: DisplayLine[] = [
+      { kind: 'add', content: 'one', newLineNo: 23 },
+      { kind: 'add', content: 'two', newLineNo: 24 },
+      { kind: 'add', content: 'three', newLineNo: 25 },
+    ];
+    assert.equal(
+      classifyCommentFreshness(
+        comment({
+          side: 'new',
+          line: 23,
+          endLine: 25,
+          snippet: 'one\ntwo\nthree',
+        }),
+        lines,
+      ),
+      'ok',
+    );
+  });
+
+  it('returns outdated when a range snippet no longer matches', () => {
+    const lines: DisplayLine[] = [
+      { kind: 'add', content: 'one', newLineNo: 23 },
+      { kind: 'add', content: 'CHANGED', newLineNo: 24 },
+      { kind: 'add', content: 'three', newLineNo: 25 },
+    ];
+    assert.equal(
+      classifyCommentFreshness(
+        comment({
+          side: 'new',
+          line: 23,
+          endLine: 25,
+          snippet: 'one\ntwo\nthree',
+        }),
+        lines,
+      ),
+      'outdated',
+    );
+  });
 });
 
 describe('freshnessMarker / freshnessLabel', () => {
