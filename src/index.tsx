@@ -11,6 +11,7 @@ import { loadUserConfig } from './config/userConfig.js';
 import { resumeCommand } from './review/compile.js';
 import { clipboardInstallHint, copyToClipboard } from './review/clipboard.js';
 import { restoreTerminal } from './terminal/restore.js';
+import { detectLightTerminal } from './theme.js';
 
 async function main() {
   // If Ink teardown is skipped (signal race, abrupt exit), still leave the TTY usable.
@@ -48,6 +49,9 @@ async function main() {
     console.error('diffy requires an interactive terminal (TTY).');
     process.exit(1);
   }
+
+  // COLORFGBG or OSC 11 — must finish before Ink takes stdin.
+  await detectLightTerminal();
 
   if (opts.staged && opts.base) {
     console.error('Cannot use --staged together with --base.');

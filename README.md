@@ -68,6 +68,8 @@ Reviews are cached under `~/.config/diffy/review-<branch>-<YYYY-MM-DD-HHMM>.json
 
 ### Themes
 
+Diffy detects a light terminal background via `COLORFGBG` when set, otherwise by querying the terminal with OSC 11, and switches UI chrome, diff wash, and syntax colors accordingly.
+
 Press `t` for themes (saved to `~/.config/diffy/config.json`):
 
 - **Diff background** — add/delete row wash (several palettes; light/dark terminal aware).

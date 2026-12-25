@@ -1,4 +1,9 @@
 import chalk from 'chalk';
+import {
+  detectLightBackground,
+  lightFromColorFgBg,
+  type Osc11Streams,
+} from './terminal/background.js';
 
 export type Theme = {
   addedFg: string;
@@ -38,8 +43,9 @@ export const DIFF_BG_PALETTES: DiffBgPalette[] = [
       ansi256: { addedBg: 'ansi256(236)', removedBg: 'ansi256(235)' },
     },
     light: {
-      truecolor: { addedBg: 'rgb(232, 238, 232)', removedBg: 'rgb(238, 232, 232)' },
-      ansi256: { addedBg: 'ansi256(253)', removedBg: 'ansi256(255)' },
+      // Keep desaturated, but strong enough to read on white terminals.
+      truecolor: { addedBg: 'rgb(200, 218, 206)', removedBg: 'rgb(222, 204, 204)' },
+      ansi256: { addedBg: 'ansi256(151)', removedBg: 'ansi256(224)' },
     },
   },
   {
@@ -137,13 +143,33 @@ export const DIFF_BG_PALETTES: DiffBgPalette[] = [
 
 export const DEFAULT_DIFF_BG_PALETTE_ID = 'slate';
 
-/** True when COLORFGBG reports a light background (indices 8–15). */
+/** Set by {@link detectLightTerminal} before the UI mounts. */
+let lightTerminalOverride: boolean | undefined;
+
+/** Test helper — clear cached OSC/COLORFGBG detection. */
+export function resetLightTerminalDetection(): void {
+  lightTerminalOverride = undefined;
+}
+
+/**
+ * Probe COLORFGBG, then OSC 11, cache the result for sync theme reads.
+ * Call once at startup before Ink renders.
+ */
+export async function detectLightTerminal(
+  options?: Osc11Streams,
+): Promise<boolean> {
+  const light = await detectLightBackground(options);
+  lightTerminalOverride = light;
+  return light;
+}
+
+/**
+ * True when the terminal background is light.
+ * Prefers the startup probe cache; otherwise COLORFGBG (incl. bg 7 / 8–15).
+ */
 export function isLightTerminal(): boolean {
-  const colorfgbg = process.env.COLORFGBG;
-  if (!colorfgbg) return false;
-  const parts = colorfgbg.split(';');
-  const bg = Number.parseInt(parts[parts.length - 1] ?? '0', 10);
-  return bg >= 8 && bg <= 15;
+  if (lightTerminalOverride !== undefined) return lightTerminalOverride;
+  return lightFromColorFgBg() === true;
 }
 
 export function resolveDiffBackground(
@@ -177,8 +203,8 @@ export function getTheme(diffBgPaletteId: string = DEFAULT_DIFF_BG_PALETTE_ID): 
       hunkHeaderFg: 'cyan',
       selectedBg: 'gray',
       selectedFg: 'white',
-      // Near-white chrome so frames stay behind tree │ guides (dimFg/gray).
-      borderFg: 'ansi256(253)',
+      // Soft gray chrome — visible on light bg, still behind tree │ (dimFg/gray).
+      borderFg: 'ansi256(245)',
       statusFg: 'black',
       dimFg: 'gray',
       defaultFg: 'black',
