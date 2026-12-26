@@ -1,8 +1,11 @@
 import chalk from 'chalk';
 import {
-  detectLightBackground,
+  formatRgb,
+  isLightRgb,
   lightFromColorFgBg,
+  queryOscColors,
   type Osc11Streams,
+  type Rgb,
 } from './terminal/background.js';
 
 export type Theme = {
@@ -143,31 +146,154 @@ export const DIFF_BG_PALETTES: DiffBgPalette[] = [
 
 export const DEFAULT_DIFF_BG_PALETTE_ID = 'slate';
 
+/** UI chrome / syntax light-dark preference (Themes → Appearance). */
+export type AppearanceMode = 'dark' | 'light' | 'terminal';
+
+export const APPEARANCE_MODES: ReadonlyArray<{
+  id: AppearanceMode;
+  label: string;
+  blurb: string;
+}> = [
+  {
+    id: 'dark',
+    label: 'Dark',
+    blurb: 'Force dark chrome and syntax',
+  },
+  {
+    id: 'light',
+    label: 'Light',
+    blurb: 'Force light chrome and syntax',
+  },
+  {
+    id: 'terminal',
+    label: 'Terminal',
+    blurb: 'Auto light/dark; selection uses terminal fg/bg',
+  },
+];
+
+export const DEFAULT_APPEARANCE_MODE: AppearanceMode = 'terminal';
+
+export function findAppearanceMode(id: string): (typeof APPEARANCE_MODES)[number] {
+  return (
+    APPEARANCE_MODES.find((m) => m.id === id) ??
+    APPEARANCE_MODES.find((m) => m.id === DEFAULT_APPEARANCE_MODE) ??
+    APPEARANCE_MODES[0]!
+  );
+}
+
+/** User preference; `terminal` defers to detection cache / COLORFGBG. */
+let appearanceMode: AppearanceMode = DEFAULT_APPEARANCE_MODE;
+
 /** Set by {@link detectLightTerminal} before the UI mounts. */
 let lightTerminalOverride: boolean | undefined;
 
-/** Test helper — clear cached OSC/COLORFGBG detection. */
-export function resetLightTerminalDetection(): void {
-  lightTerminalOverride = undefined;
+/** Real terminal fg/bg from OSC 10/11 — used for Terminal-mode selection wash. */
+let terminalFgRgb: Rgb | undefined;
+let terminalBgRgb: Rgb | undefined;
+
+export function getAppearanceMode(): AppearanceMode {
+  return appearanceMode;
+}
+
+export function setAppearanceMode(mode: AppearanceMode): void {
+  appearanceMode = findAppearanceMode(mode).id;
+}
+
+function rgbEqual(a: Rgb | undefined, b: Rgb | null | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.r === b.r && a.g === b.g && a.b === b.b;
 }
 
 /**
- * Probe COLORFGBG, then OSC 11, cache the result for sync theme reads.
+ * Apply a mid-session OSC 10/11 probe (e.g. after terminal focus-in).
+ * Updates selection colors and light/dark when COLORFGBG is unset.
+ * @returns true when theme-affecting values changed.
+ */
+export function applyProbedTerminalColors(
+  fg: Rgb | null,
+  bg: Rgb | null,
+): boolean {
+  let changed = false;
+  if (fg && !rgbEqual(terminalFgRgb, fg)) {
+    terminalFgRgb = fg;
+    changed = true;
+  }
+  if (bg && !rgbEqual(terminalBgRgb, bg)) {
+    terminalBgRgb = bg;
+    changed = true;
+  }
+  // COLORFGBG is fixed for the process; only OSC bg can refresh light/dark.
+  if (bg && lightFromColorFgBg() === null) {
+    const light = isLightRgb(bg);
+    if (lightTerminalOverride !== light) {
+      lightTerminalOverride = light;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Test helper — clear cached OSC/COLORFGBG detection and appearance preference. */
+export function resetLightTerminalDetection(): void {
+  lightTerminalOverride = undefined;
+  terminalFgRgb = undefined;
+  terminalBgRgb = undefined;
+  appearanceMode = DEFAULT_APPEARANCE_MODE;
+}
+
+/**
+ * Probe OSC 10/11 for real fg/bg (selection), then resolve light vs dark.
+ * COLORFGBG wins for light/dark when set; otherwise OSC 11 luminance.
  * Call once at startup before Ink renders.
  */
 export async function detectLightTerminal(
   options?: Osc11Streams,
 ): Promise<boolean> {
-  const light = await detectLightBackground(options);
-  lightTerminalOverride = light;
-  return light;
+  const colors = await queryOscColors(options);
+  terminalFgRgb = colors.fg ?? undefined;
+  terminalBgRgb = colors.bg ?? undefined;
+
+  const fromEnv = lightFromColorFgBg();
+  if (fromEnv !== null) {
+    lightTerminalOverride = fromEnv;
+  } else if (colors.bg) {
+    lightTerminalOverride = isLightRgb(colors.bg);
+  } else {
+    lightTerminalOverride = false;
+  }
+  return lightTerminalOverride;
+}
+
+function resolveSelectionColors(): {
+  selectedBg: string;
+  selectedFg: string;
+} {
+  // Terminal mode: paint selection with the real theme foreground (OSC 10),
+  // text with the real background (OSC 11) — same idea as native select.
+  if (
+    getAppearanceMode() === 'terminal' &&
+    terminalFgRgb &&
+    terminalBgRgb
+  ) {
+    return {
+      selectedBg: formatRgb(terminalFgRgb),
+      selectedFg: formatRgb(terminalBgRgb),
+    };
+  }
+  // Forced light/dark (or no OSC): ANSI gray wash — not black (too dark).
+  return {
+    selectedBg: 'gray',
+    selectedFg: 'whiteBright',
+  };
 }
 
 /**
- * True when the terminal background is light.
- * Prefers the startup probe cache; otherwise COLORFGBG (incl. bg 7 / 8–15).
+ * True when Diffy should use light chrome / syntax.
+ * Honors Appearance (dark/light/terminal); terminal mode uses OSC/COLORFGBG cache.
  */
 export function isLightTerminal(): boolean {
+  if (appearanceMode === 'light') return true;
+  if (appearanceMode === 'dark') return false;
   if (lightTerminalOverride !== undefined) return lightTerminalOverride;
   return lightFromColorFgBg() === true;
 }
@@ -193,6 +319,7 @@ export function findDiffBgPalette(id: string): DiffBgPalette {
 export function getTheme(diffBgPaletteId: string = DEFAULT_DIFF_BG_PALETTE_ID): Theme {
   const light = isLightTerminal();
   const diffBg = resolveDiffBackground(findDiffBgPalette(diffBgPaletteId), light);
+  const { selectedBg, selectedFg } = resolveSelectionColors();
   if (light) {
     return {
       addedFg: 'green',
@@ -201,8 +328,8 @@ export function getTheme(diffBgPaletteId: string = DEFAULT_DIFF_BG_PALETTE_ID): 
       removedBg: diffBg.removedBg,
       contextFg: 'black',
       hunkHeaderFg: 'cyan',
-      selectedBg: 'gray',
-      selectedFg: 'white',
+      selectedBg,
+      selectedFg,
       // Soft gray chrome — visible on light bg, still behind tree │ (dimFg/gray).
       borderFg: 'ansi256(245)',
       statusFg: 'black',
@@ -219,8 +346,8 @@ export function getTheme(diffBgPaletteId: string = DEFAULT_DIFF_BG_PALETTE_ID): 
     removedBg: diffBg.removedBg,
     contextFg: 'white',
     hunkHeaderFg: 'cyan',
-    selectedBg: 'gray',
-    selectedFg: 'whiteBright',
+    selectedBg,
+    selectedFg,
     // Near-white chrome so frames stay behind tree │ guides (dimFg/gray).
     borderFg: 'ansi256(250)',
     statusFg: 'whiteBright',

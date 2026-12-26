@@ -7,11 +7,15 @@ import {
   findHighlightSchema,
 } from '../highlight/colors.js';
 import {
+  DEFAULT_APPEARANCE_MODE,
   DEFAULT_DIFF_BG_PALETTE_ID,
+  findAppearanceMode,
   findDiffBgPalette,
+  type AppearanceMode,
 } from '../theme.js';
 
 export type UserConfig = {
+  appearance: AppearanceMode;
   diffBgPaletteId: string;
   highlightSchemaId: string;
   /** Nerd Font file/folder icons in the file tree (opt-in). */
@@ -20,6 +24,7 @@ export type UserConfig = {
 
 export function defaultUserConfig(): UserConfig {
   return {
+    appearance: DEFAULT_APPEARANCE_MODE,
     diffBgPaletteId: DEFAULT_DIFF_BG_PALETTE_ID,
     highlightSchemaId: DEFAULT_HIGHLIGHT_SCHEMA_ID,
     icons: false,
@@ -34,6 +39,10 @@ function normalizeConfig(raw: unknown): UserConfig {
   const defaults = defaultUserConfig();
   if (!raw || typeof raw !== 'object') return defaults;
   const obj = raw as Record<string, unknown>;
+  const appearance =
+    typeof obj.appearance === 'string' && obj.appearance
+      ? findAppearanceMode(obj.appearance).id
+      : defaults.appearance;
   const diffBgPaletteId =
     typeof obj.diffBgPaletteId === 'string' && obj.diffBgPaletteId
       ? findDiffBgPalette(obj.diffBgPaletteId).id
@@ -44,7 +53,7 @@ function normalizeConfig(raw: unknown): UserConfig {
       : defaults.highlightSchemaId;
   const icons =
     typeof obj.icons === 'boolean' ? obj.icons : defaults.icons;
-  return { diffBgPaletteId, highlightSchemaId, icons };
+  return { appearance, diffBgPaletteId, highlightSchemaId, icons };
 }
 
 export async function loadUserConfig(home = homedir()): Promise<UserConfig> {

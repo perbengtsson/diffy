@@ -1,13 +1,18 @@
 import { Box, Text } from 'ink';
 import type { Theme } from '../theme.js';
 
-export type ThemeMenuItemId = 'bg' | 'syntax' | 'icons';
+export type ThemeMenuItemId = 'appearance' | 'bg' | 'syntax' | 'icons';
 
 export const THEME_MENU_ITEMS: ReadonlyArray<{
   id: ThemeMenuItemId;
   label: string;
   blurb: string;
 }> = [
+  {
+    id: 'appearance',
+    label: 'Theme',
+    blurb: 'Dark / light / follow terminal',
+  },
   {
     id: 'bg',
     label: 'Diff background',
@@ -30,6 +35,7 @@ type Props = {
   height: number;
   width: number;
   theme: Theme;
+  appearanceLabel: string;
   bgLabel: string;
   syntaxLabel: string;
   iconsEnabled: boolean;
@@ -40,12 +46,14 @@ export function ThemeMenu({
   height,
   width,
   theme,
+  appearanceLabel,
   bgLabel,
   syntaxLabel,
   iconsEnabled,
 }: Props) {
   const header = 'Themes · ↑↓ · Enter · Esc';
   const currentFor = (id: ThemeMenuItemId) => {
+    if (id === 'appearance') return appearanceLabel;
     if (id === 'bg') return bgLabel;
     if (id === 'syntax') return syntaxLabel;
     return iconsEnabled ? 'On' : 'Off';

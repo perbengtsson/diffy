@@ -11,6 +11,7 @@ type Props = {
   watching?: boolean;
   refreshing?: boolean;
   themeMenuOpen?: boolean;
+  appearancePickerOpen?: boolean;
   bgPickerOpen?: boolean;
   hlPickerOpen?: boolean;
   /** File-list context menu (right-click) is open. */
@@ -36,6 +37,7 @@ export function StatusBar({
   watching = false,
   refreshing = false,
   themeMenuOpen = false,
+  appearancePickerOpen = false,
   bgPickerOpen = false,
   hlPickerOpen = false,
   contextMenuOpen = false,
@@ -53,10 +55,10 @@ export function StatusBar({
   const keys =
     contextMenuOpen
       ? contextMenuHint
-      : bgPickerOpen || hlPickerOpen
+      : appearancePickerOpen || bgPickerOpen || hlPickerOpen
         ? '↑/↓:preview Enter:apply Esc:back'
         : themeMenuOpen
-          ? '↑/↓:select Enter:open b:bg h:syntax Esc:cancel'
+          ? '↑/↓:select Enter:open a:theme b:bg h:syntax Esc:cancel'
           : focus === 'files'
             ? `Shift+↑/↓:change ${diffsKey}${scopeKey} a:action Tab:diff h:hide w:close l:copy y:yank f:find o:open v:review t:themes Ctrl+S:commit q:quit r:refresh`
             : `Shift+↑/↓:change c:comment g:line s+↑/↓:select l:copy y:yank f:find o:open v:review t:themes Ctrl+S:commit h:files Tab:files w:close q:quit r:refresh${scopeKey}`;

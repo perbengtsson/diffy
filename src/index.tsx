@@ -11,7 +11,7 @@ import { loadUserConfig } from './config/userConfig.js';
 import { resumeCommand } from './review/compile.js';
 import { clipboardInstallHint, copyToClipboard } from './review/clipboard.js';
 import { restoreTerminal } from './terminal/restore.js';
-import { detectLightTerminal } from './theme.js';
+import { detectLightTerminal, setAppearanceMode } from './theme.js';
 
 async function main() {
   // If Ink teardown is skipped (signal race, abrupt exit), still leave the TTY usable.
@@ -51,6 +51,7 @@ async function main() {
   }
 
   // COLORFGBG or OSC 11 — must finish before Ink takes stdin.
+  // Appearance preference is applied after loadUserConfig below.
   await detectLightTerminal();
 
   if (opts.staged && opts.base) {
@@ -94,6 +95,8 @@ async function main() {
       loadUserConfig(),
     ]);
 
+  setAppearanceMode(userConfig.appearance);
+
   let quitTerminal = '';
   let quitPlain = '';
   // exitOnCtrlC: false so Ctrl+C reaches App's quit handler (copy review + persist).
@@ -105,6 +108,7 @@ async function main() {
       watch={!opts.noWatch}
       initialReview={initialReview}
       reviewPath={reviewPath}
+      initialAppearance={userConfig.appearance}
       initialDiffBgPaletteId={userConfig.diffBgPaletteId}
       initialHighlightSchemaId={userConfig.highlightSchemaId}
       initialIcons={opts.icons === true ? true : userConfig.icons}

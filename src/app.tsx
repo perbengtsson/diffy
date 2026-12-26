@@ -26,6 +26,7 @@ import {
   isContextMenuHit,
 } from './components/contextMenuLayout.js';
 import { ReviewOverview } from './components/ReviewOverview.js';
+import { AppearancePicker } from './components/AppearancePicker.js';
 import { DiffBgPicker } from './components/DiffBgPicker.js';
 import { HighlightSchemaPicker } from './components/HighlightSchemaPicker.js';
 import {
@@ -36,10 +37,15 @@ import { RepoBar, hitTestRepoMode } from './components/RepoBar.js';
 import { StatusBar } from './components/StatusBar.js';
 import { TabBar, layoutTabBar, hitTestTab } from './components/TabBar.js';
 import {
+  APPEARANCE_MODES,
+  DEFAULT_APPEARANCE_MODE,
   DEFAULT_DIFF_BG_PALETTE_ID,
   DIFF_BG_PALETTES,
+  findAppearanceMode,
   findDiffBgPalette,
   getTheme,
+  setAppearanceMode,
+  type AppearanceMode,
 } from './theme.js';
 import {
   DEFAULT_HIGHLIGHT_SCHEMA_ID,
@@ -108,12 +114,17 @@ import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { useFileTabs } from './hooks/useFileTabs.js';
 import { useMouse } from './hooks/useMouse.js';
 import {
+  requestTerminalThemeProbe,
+  useTerminalThemeRefresh,
+} from './hooks/useTerminalThemeRefresh.js';
+import {
   DISABLE_MOUSE,
   ENABLE_MOUSE,
   isFocusInEvent,
   isFocusOutEvent,
   type MouseEvent,
 } from './mouse/parseMouse.js';
+import { isOscColorReply } from './terminal/background.js';
 import {
   EMPTY_DOUBLE_CLICK,
   registerClick,
@@ -190,6 +201,7 @@ type Props = {
   watch: boolean;
   initialReview: ReviewSession;
   reviewPath: string;
+  initialAppearance?: AppearanceMode;
   initialDiffBgPaletteId?: string;
   initialHighlightSchemaId?: string;
   initialIcons?: boolean;
@@ -202,6 +214,7 @@ export function App({
   watch,
   initialReview,
   reviewPath,
+  initialAppearance = DEFAULT_APPEARANCE_MODE,
   initialDiffBgPaletteId = DEFAULT_DIFF_BG_PALETTE_ID,
   initialHighlightSchemaId = DEFAULT_HIGHLIGHT_SCHEMA_ID,
   initialIcons = false,
@@ -210,9 +223,14 @@ export function App({
   const { exit, suspendTerminal } = useApp();
   const { columns, rows } = useTerminalSize();
   const { stdout } = useStdout();
+  const [appearance, setAppearance] = useState(initialAppearance);
   const [diffBgPaletteId, setDiffBgPaletteId] = useState(initialDiffBgPaletteId);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [themeMenuIndex, setThemeMenuIndex] = useState(0);
+  const [appearancePickerOpen, setAppearancePickerOpen] = useState(false);
+  const [appearancePickerIndex, setAppearancePickerIndex] = useState(0);
+  const [appearancePickerSaved, setAppearancePickerSaved] =
+    useState(initialAppearance);
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
   const [bgPickerIndex, setBgPickerIndex] = useState(0);
   const [bgPickerSavedId, setBgPickerSavedId] = useState(initialDiffBgPaletteId);
@@ -223,17 +241,42 @@ export function App({
   const [hlPickerOpen, setHlPickerOpen] = useState(false);
   const [hlPickerIndex, setHlPickerIndex] = useState(0);
   const [hlPickerSavedId, setHlPickerSavedId] = useState(initialHighlightSchemaId);
+  const persistThemeConfig = useCallback(
+    (next: {
+      appearance?: AppearanceMode;
+      diffBgPaletteId?: string;
+      highlightSchemaId?: string;
+      icons?: boolean;
+    }) => {
+      void saveUserConfig({
+        appearance: next.appearance ?? appearance,
+        diffBgPaletteId: next.diffBgPaletteId ?? diffBgPaletteId,
+        highlightSchemaId: next.highlightSchemaId ?? highlightSchemaId,
+        icons: next.icons ?? icons,
+      }).catch((err) => {
+        setError(err instanceof Error ? err.message : String(err));
+      });
+    },
+    [appearance, diffBgPaletteId, highlightSchemaId, icons],
+  );
+  const applyAppearance = useCallback((mode: AppearanceMode) => {
+    setAppearanceMode(mode);
+    setAppearance(mode);
+  }, []);
+  /** Bumped when OSC 10/11 is re-probed after terminal focus-in. */
+  const [themeEpoch, setThemeEpoch] = useState(0);
   const theme = useMemo(() => {
     if (bgPickerOpen) {
       const previewId = DIFF_BG_PALETTES[bgPickerIndex]?.id ?? diffBgPaletteId;
       return getTheme(previewId);
     }
     return getTheme(diffBgPaletteId);
-  }, [bgPickerIndex, bgPickerOpen, diffBgPaletteId]);
+  }, [appearance, bgPickerIndex, bgPickerOpen, diffBgPaletteId, themeEpoch]);
   const activeHighlightSchemaId = hlPickerOpen
     ? (HIGHLIGHT_SCHEMAS[hlPickerIndex]?.id ?? highlightSchemaId)
     : highlightSchemaId;
-  const leftPickerOpen = themeMenuOpen || bgPickerOpen || hlPickerOpen;
+  const leftPickerOpen =
+    themeMenuOpen || appearancePickerOpen || bgPickerOpen || hlPickerOpen;
 
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const [fileRowIndex, setFileRowIndex] = useState(0);
@@ -530,6 +573,8 @@ export function App({
     if (modeOverride) {
       modeRef.current = modeOverride;
     }
+    // Re-probe OSC 10/11 in case the terminal theme changed while Diffy ran.
+    requestTerminalThemeProbe();
     if (refreshingRef.current) {
       pendingRefreshRef.current = true;
       return;
@@ -1022,6 +1067,7 @@ export function App({
     setContextMenu(null);
     setOverviewOpen(false);
     setThemeMenuOpen(false);
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setError(null);
@@ -1042,6 +1088,7 @@ export function App({
     setContextMenu(null);
     setOverviewOpen(false);
     setThemeMenuOpen(false);
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setError(null);
@@ -1050,6 +1097,7 @@ export function App({
   const openThemeMenu = useCallback(() => {
     setThemeMenuOpen(true);
     setThemeMenuIndex(0);
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setCommentOpen(false);
@@ -1062,6 +1110,27 @@ export function App({
     setSearchOpen(false);
   }, []);
 
+  const openAppearancePicker = useCallback(() => {
+    const index = Math.max(
+      0,
+      APPEARANCE_MODES.findIndex((m) => m.id === appearance),
+    );
+    setAppearancePickerSaved(appearance);
+    setAppearancePickerIndex(index);
+    setAppearancePickerOpen(true);
+    setThemeMenuOpen(false);
+    setBgPickerOpen(false);
+    setHlPickerOpen(false);
+    setCommentOpen(false);
+    setGoToLineOpen(false);
+    setNewFileOpen(false);
+    setDeleteConfirm(null);
+    setRenameTarget(null);
+    setContextMenu(null);
+    setOverviewOpen(false);
+    setSearchOpen(false);
+  }, [appearance]);
+
   const openBgPicker = useCallback(() => {
     const index = Math.max(
       0,
@@ -1071,6 +1140,7 @@ export function App({
     setBgPickerIndex(index);
     setBgPickerOpen(true);
     setThemeMenuOpen(false);
+    setAppearancePickerOpen(false);
     setHlPickerOpen(false);
     setCommentOpen(false);
     setGoToLineOpen(false);
@@ -1091,6 +1161,7 @@ export function App({
     setHlPickerIndex(index);
     setHlPickerOpen(true);
     setThemeMenuOpen(false);
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setCommentOpen(false);
     setGoToLineOpen(false);
@@ -1103,6 +1174,7 @@ export function App({
   }, [highlightSchemaId]);
 
   const returnToThemeMenu = useCallback(() => {
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setThemeMenuOpen(true);
@@ -1343,6 +1415,7 @@ export function App({
     setSearchOpen(false);
     setOverviewOpen(false);
     setThemeMenuOpen(false);
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setError(null);
@@ -1838,6 +1911,7 @@ export function App({
     setContextMenu(null);
     setCommentOpen(false);
     setThemeMenuOpen(false);
+    setAppearancePickerOpen(false);
     setBgPickerOpen(false);
     setHlPickerOpen(false);
     setFocus('diff');
@@ -2213,6 +2287,11 @@ export function App({
   );
 
   useMouse(handleMouseEvent, { pausedRef: editorOpenRef });
+  useTerminalThemeRefresh(
+    useCallback(() => {
+      setThemeEpoch((n) => n + 1);
+    }, []),
+  );
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
@@ -2239,6 +2318,7 @@ export function App({
     if (editorOpenRef.current) return;
     if (input.startsWith('\x1b[<')) return;
     if (isFocusInEvent(input) || isFocusOutEvent(input)) return;
+    if (isOscColorReply(input)) return;
 
     // Always quit on Ctrl+C (exitOnCtrlC is disabled so we own this).
     if (key.ctrl && input === 'c') {
@@ -2504,6 +2584,42 @@ export function App({
       return;
     }
 
+    if (appearancePickerOpen) {
+      if (key.escape) {
+        applyAppearance(appearancePickerSaved);
+        returnToThemeMenu();
+        return;
+      }
+      if (key.return) {
+        const chosen = APPEARANCE_MODES[appearancePickerIndex];
+        if (chosen) {
+          applyAppearance(chosen.id);
+          persistThemeConfig({ appearance: chosen.id });
+        }
+        setAppearancePickerOpen(false);
+        return;
+      }
+      if (key.downArrow) {
+        setAppearancePickerIndex((i) => {
+          const next = Math.min(APPEARANCE_MODES.length - 1, i + 1);
+          const mode = APPEARANCE_MODES[next];
+          if (mode) applyAppearance(mode.id);
+          return next;
+        });
+        return;
+      }
+      if (key.upArrow) {
+        setAppearancePickerIndex((i) => {
+          const next = Math.max(0, i - 1);
+          const mode = APPEARANCE_MODES[next];
+          if (mode) applyAppearance(mode.id);
+          return next;
+        });
+        return;
+      }
+      return;
+    }
+
     if (bgPickerOpen) {
       if (key.escape) {
         setDiffBgPaletteId(bgPickerSavedId);
@@ -2514,13 +2630,7 @@ export function App({
         const chosen = DIFF_BG_PALETTES[bgPickerIndex];
         if (chosen) {
           setDiffBgPaletteId(chosen.id);
-          void saveUserConfig({
-            diffBgPaletteId: chosen.id,
-            highlightSchemaId,
-            icons,
-          }).catch((err) => {
-            setError(err instanceof Error ? err.message : String(err));
-          });
+          persistThemeConfig({ diffBgPaletteId: chosen.id });
         }
         setBgPickerOpen(false);
         return;
@@ -2546,13 +2656,7 @@ export function App({
         const chosen = HIGHLIGHT_SCHEMAS[hlPickerIndex];
         if (chosen) {
           setHighlightSchemaId(chosen.id);
-          void saveUserConfig({
-            diffBgPaletteId,
-            highlightSchemaId: chosen.id,
-            icons,
-          }).catch((err) => {
-            setError(err instanceof Error ? err.message : String(err));
-          });
+          persistThemeConfig({ highlightSchemaId: chosen.id });
         }
         setHlPickerOpen(false);
         return;
@@ -2583,6 +2687,10 @@ export function App({
         setThemeMenuIndex((i) => Math.max(0, i - 1));
         return;
       }
+      if (input === 'a') {
+        openAppearancePicker();
+        return;
+      }
       if (input === 'b') {
         openBgPicker();
         return;
@@ -2593,18 +2701,13 @@ export function App({
       }
       if (key.return) {
         const item = THEME_MENU_ITEMS[themeMenuIndex];
-        if (item?.id === 'bg') openBgPicker();
+        if (item?.id === 'appearance') openAppearancePicker();
+        else if (item?.id === 'bg') openBgPicker();
         else if (item?.id === 'syntax') openHlPicker();
         else if (item?.id === 'icons') {
           const next = !icons;
           setIcons(next);
-          void saveUserConfig({
-            diffBgPaletteId,
-            highlightSchemaId,
-            icons: next,
-          }).catch((err) => {
-            setError(err instanceof Error ? err.message : String(err));
-          });
+          persistThemeConfig({ icons: next });
         }
         return;
       }
@@ -2921,9 +3024,18 @@ export function App({
                   height={contentHeight}
                   width={filePaneWidth}
                   theme={theme}
+                  appearanceLabel={findAppearanceMode(appearance).label}
                   bgLabel={findDiffBgPalette(diffBgPaletteId).label}
                   syntaxLabel={findHighlightSchema(highlightSchemaId).label}
                   iconsEnabled={icons}
+                />
+              ) : appearancePickerOpen ? (
+                <AppearancePicker
+                  selectedIndex={appearancePickerIndex}
+                  height={contentHeight}
+                  width={filePaneWidth}
+                  theme={theme}
+                  activeMode={appearancePickerSaved}
                 />
               ) : bgPickerOpen ? (
                 <DiffBgPicker
@@ -2999,6 +3111,7 @@ export function App({
                 !fileActionPromptOpen &&
                 !contextMenu &&
                 !themeMenuOpen &&
+                !appearancePickerOpen &&
                 !bgPickerOpen &&
                 !hlPickerOpen
               }
@@ -3079,6 +3192,7 @@ export function App({
           watching={watch}
           refreshing={refreshing}
           themeMenuOpen={themeMenuOpen}
+          appearancePickerOpen={appearancePickerOpen}
           bgPickerOpen={bgPickerOpen}
           hlPickerOpen={hlPickerOpen}
           contextMenuOpen={Boolean(contextMenu)}

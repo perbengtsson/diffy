@@ -31,10 +31,10 @@ export function TabBar({ tabs, activePath, contentFocused, width, theme }: Props
               key={hit.path}
               backgroundColor={selected ? theme.selectedBg : undefined}
               color={
-                preview
-                  ? theme.tabPreviewFg
-                  : selected
-                    ? theme.selectedFg
+                selected
+                  ? theme.selectedFg
+                  : preview
+                    ? theme.tabPreviewFg
                     : theme.defaultFg
               }
               bold

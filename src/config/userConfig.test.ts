@@ -13,8 +13,9 @@ import { DEFAULT_DIFF_BG_PALETTE_ID } from '../theme.js';
 import { DEFAULT_HIGHLIGHT_SCHEMA_ID } from '../highlight/colors.js';
 
 describe('userConfig', () => {
-  it('defaults to slate bg, default syntax schema, and icons off', () => {
+  it('defaults to terminal appearance, slate bg, default syntax, icons off', () => {
     assert.deepEqual(defaultUserConfig(), {
+      appearance: 'terminal',
       diffBgPaletteId: 'slate',
       highlightSchemaId: 'default',
       icons: false,
@@ -23,7 +24,7 @@ describe('userConfig', () => {
     assert.equal(DEFAULT_HIGHLIGHT_SCHEMA_ID, 'default');
   });
 
-  it('round-trips palette, schema, and icons under ~/.config/diffy', async () => {
+  it('round-trips appearance, palette, schema, and icons under ~/.config/diffy', async () => {
     const home = await mkdtemp(join(tmpdir(), 'diffy-config-'));
     after(async () => {
       await rm(home, { recursive: true, force: true });
@@ -32,7 +33,12 @@ describe('userConfig', () => {
     assert.deepEqual(await loadUserConfig(home), defaultUserConfig());
 
     await saveUserConfig(
-      { diffBgPaletteId: 'moss', highlightSchemaId: 'monokai', icons: true },
+      {
+        appearance: 'light',
+        diffBgPaletteId: 'moss',
+        highlightSchemaId: 'monokai',
+        icons: true,
+      },
       home,
     );
     assert.equal(
@@ -40,14 +46,17 @@ describe('userConfig', () => {
       join(home, '.config', 'diffy', 'config.json'),
     );
     const raw = JSON.parse(await readFile(userConfigPath(home), 'utf8')) as {
+      appearance: string;
       diffBgPaletteId: string;
       highlightSchemaId: string;
       icons: boolean;
     };
+    assert.equal(raw.appearance, 'light');
     assert.equal(raw.diffBgPaletteId, 'moss');
     assert.equal(raw.highlightSchemaId, 'monokai');
     assert.equal(raw.icons, true);
     assert.deepEqual(await loadUserConfig(home), {
+      appearance: 'light',
       diffBgPaletteId: 'moss',
       highlightSchemaId: 'monokai',
       icons: true,
@@ -62,6 +71,7 @@ describe('userConfig', () => {
 
     await saveUserConfig(
       {
+        appearance: 'not-a-real-mode' as 'dark',
         diffBgPaletteId: 'not-a-real-palette',
         highlightSchemaId: 'not-a-real-schema',
         icons: false,
@@ -86,6 +96,7 @@ describe('userConfig', () => {
     );
 
     assert.deepEqual(await loadUserConfig(home), {
+      appearance: 'terminal',
       diffBgPaletteId: 'github',
       highlightSchemaId: 'default',
       icons: false,

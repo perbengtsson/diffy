@@ -68,15 +68,14 @@ Reviews are cached under `~/.config/diffy/review-<branch>-<YYYY-MM-DD-HHMM>.json
 
 ### Themes
 
-Diffy detects a light terminal background via `COLORFGBG` when set, otherwise by querying the terminal with OSC 11, and switches UI chrome, diff wash, and syntax colors accordingly.
-
 Press `t` for themes (saved to `~/.config/diffy/config.json`):
 
-- **Diff background** — add/delete row wash (several palettes; light/dark terminal aware).
+- **Theme** — Dark, Light, or Terminal (default). Terminal auto-detects light/dark (`COLORFGBG` / OSC 11) and paints row/diff selection with the real terminal foreground/background (OSC 10/11), closer to native text selection. After changing the terminal theme, focus Diffy again or press `r` to refresh those colors (no restart).
+- **Diff background** — add/delete row wash (several palettes; light/dark aware).
 - **Syntax highlight** — token color schemes (Default, Monokai, GitHub, Muted, Dracula, …).
 - **File icons** — Nerd Font folder/file glyphs in the file tree (off by default; needs a [Nerd Font](https://www.nerdfonts.com/) in the terminal). Enter toggles On/Off. Also available as `"icons": true` in config or `--icons` for one run.
 
-In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jump to background / syntax, Esc cancels. In a picker, `↑` / `↓` live-preview and Enter applies.
+In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `a` / `b` / `h` jump to theme / background / syntax, Esc cancels. In a picker, `↑` / `↓` live-preview and Enter applies.
 
 ### Mouse
 
@@ -127,7 +126,7 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `b` / `h` jum
 | `v` | Review overview (list comments; Enter jumps; Delete removes) |
 | `Delete` / `Backspace` | Remove selected comment (review overview) |
 | `y` | Copy compiled review markdown to clipboard (without quitting) |
-| `t` | Themes (diff background, syntax highlight, file icons) |
+| `t` | Themes (dark/light/terminal, diff background, syntax, file icons) |
 | `h` | Collapse / expand the files pane |
 | `d` | Toggle diffs-only file list (changed files only ↔ full repo tree) |
 | `u` | With `--base --include-uncommitted`: toggle all ↔ uncommitted-only |
