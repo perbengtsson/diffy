@@ -99,7 +99,7 @@ async function main() {
 
   let quitTerminal = '';
   let quitPlain = '';
-  // exitOnCtrlC: false so Ctrl+C reaches App's quit handler (copy review + persist).
+  // exitOnCtrlC: false so Ctrl+C reaches App (copy selected text; quit via q).
   // alternateScreen: keep prior terminal scrollback; restore primary buffer on exit.
   const { waitUntilExit } = render(
     <App

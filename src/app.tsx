@@ -87,6 +87,7 @@ import {
 } from './diff/changeBlocks.js';
 import { buildDisplayLines } from './diff/expand.js';
 import { findDisplayLineIndexByNumber } from './diff/goToLine.js';
+import { formatSelectedDiffText } from './diff/selectedText.js';
 import type { DisplayLine } from './diff/types.js';
 import {
   backspaceChar,
@@ -1183,7 +1184,7 @@ export function App({
   const copyAgentFileRef = useCallback(() => {
     if (!selectedFile) {
       setNotice(null);
-      setError('Select a file to copy');
+      setError('Select a file to copy a ref');
       return;
     }
 
@@ -1194,8 +1195,8 @@ export function App({
       setNotice(null);
       setError(
         displayLines.length === 0
-          ? 'No diff lines to copy'
-          : 'Cannot copy line from this row',
+          ? 'No diff lines to reference'
+          : 'Cannot reference this row',
       );
       return;
     }
@@ -1209,6 +1210,43 @@ export function App({
       if (ok) {
         setError(null);
         setNotice(`Copied ${ref}`);
+      } else {
+        setNotice(null);
+        setError(`Could not copy to clipboard.${clipboardInstallHint()}`);
+      }
+    });
+  }, [cursorLine, displayLines, selectedFile, selectedRange]);
+
+  const copySelectedDiffText = useCallback(() => {
+    if (!selectedFile) {
+      setNotice(null);
+      setError('Select a file to copy');
+      return;
+    }
+    if (displayLines.length === 0) {
+      setNotice(null);
+      setError('No diff lines to copy');
+      return;
+    }
+
+    const start = selectedRange ? selectedRange[0] : cursorLine;
+    const end = selectedRange ? selectedRange[1] : cursorLine;
+    const lo = Math.min(start, end);
+    const hi = Math.max(start, end);
+    if (lo < 0 || hi >= displayLines.length) {
+      setNotice(null);
+      setError('No text to copy');
+      return;
+    }
+
+    const text = formatSelectedDiffText(displayLines, start, end);
+    const lineCount = hi - lo + 1;
+    void copyToClipboard(text).then((ok) => {
+      if (ok) {
+        setError(null);
+        setNotice(
+          lineCount === 1 ? 'Copied 1 line' : `Copied ${lineCount} lines`,
+        );
       } else {
         setNotice(null);
         setError(`Could not copy to clipboard.${clipboardInstallHint()}`);
@@ -2320,9 +2358,9 @@ export function App({
     if (isFocusInEvent(input) || isFocusOutEvent(input)) return;
     if (isOscColorReply(input)) return;
 
-    // Always quit on Ctrl+C (exitOnCtrlC is disabled so we own this).
+    // Copy selected diff text (exitOnCtrlC is disabled so we own this; quit via q).
     if (key.ctrl && input === 'c') {
-      quitApp();
+      copySelectedDiffText();
       return;
     }
 

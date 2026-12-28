@@ -45,7 +45,7 @@ export function ReviewOverview({
   freshnessById,
 }: Props) {
   const header = `Review overview — ${branch} — ${date} (${comments.length})`;
-  const hints = '↑/↓:nav Enter:jump Del:remove y:yank v/Esc:close  !outdated ~moved ?missing';
+  const hints = '↑/↓:nav Enter:jump Del:remove y:yank-review v/Esc:close  !outdated ~moved ?missing';
   const listHeight = Math.max(1, height - 2);
 
   const start = Math.max(

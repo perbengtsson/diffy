@@ -60,7 +60,7 @@ Arrow navigation in the file list opens a dim **preview** tab (leftmost) until t
 
 ### Line comments & reviews
 
-Press `c` on a diff line (or multi-line selection) to add or edit a comment (empty + Enter deletes). Range comments use a line span (e.g. `L23–L27`). Commented lines show a gutter marker. Select lines by click-dragging in the diff, or press `s` then `↑`/`↓` to extend (Esc clears). Press `v` for a review overview (Enter jumps to a comment; Delete/Backspace removes the selected comment). Overview rows mark stale anchors: `!` outdated (line text changed), `~` moved (snippet elsewhere), `?` missing (gone from the current diff). Press `y` to copy the compiled markdown review to the clipboard without quitting. Quit with `q` (or Ctrl+C) to print the review (cyan), copy it to the clipboard, and show a resume command.
+Press `c` on a diff line (or multi-line selection) to add or edit a comment (empty + Enter deletes). Range comments use a line span (e.g. `L23–L27`). Commented lines show a gutter marker. Select lines by click-dragging in the diff, or press `s` then `↑`/`↓` to extend (Esc clears). Press `v` for a review overview (Enter jumps to a comment; Delete/Backspace removes the selected comment). Overview rows mark stale anchors: `!` outdated (line text changed), `~` moved (snippet elsewhere), `?` missing (gone from the current diff). Press `Ctrl+c` to copy the selected diff line text. Press `y` to yank the compiled markdown review to the clipboard without quitting. Quit with `q` to print the review (cyan), copy it to the clipboard, and show a resume command.
 
 Clipboard copy uses OSC 52 when the terminal supports it, then `pbcopy` (macOS), `wl-copy` / `xclip` / `xsel` (Linux), or a GTK fallback when those tools are missing. On Linux it also fills the PRIMARY selection so middle-click paste works in native terminals.
 
@@ -97,7 +97,7 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `a` / `b` / `
 
 ### Agent helpers
 
-- `l` — copy `@path:line` or `@path:start-end` for the current selection (agent paste).
+- `l` — copy a ref `@path:line` or `@path:start-end` for the current selection (agent paste).
 - `e` — edit the current file in `$VISUAL` / `$EDITOR` (default `nano`) at the cursor line.
 
 ## Keys
@@ -113,7 +113,8 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `a` / `b` / `
 | Double-click | Pin tab (file list or preview tab) |
 | `w` | Close active tab |
 | `g` | Go to line (enter source line number) |
-| `l` | Copy `@path:line` or `@path:start-end` for the current selection |
+| `l` | Copy ref `@path:line` or `@path:start-end` for the current selection |
+| `Ctrl+c` | Copy selected diff line text to clipboard |
 | `e` | Edit current file in `$VISUAL` / `$EDITOR` at the cursor line |
 | `o` | Open current file in the OS default app (`open` / `xdg-open`) |
 | `f` | Find in file (Tab toggles all files; `↑`/`↓` cycle matches) |
@@ -121,15 +122,15 @@ In the menu: `↑` / `↓` select, Enter opens (or toggles icons), `a` / `b` / `
 | `Shift+↓` / `Shift+↑` | Jump to next/previous change block (across files) |
 | `j` / `k` | Same as Shift+↓ / Shift+↑ |
 | `s` then `↑`/`↓` | Arm select-extend, then grow the line selection (Esc clears) |
-| `Ctrl+S` | Commit dialog (`git add -A` + `git commit -m`) |
+| `Ctrl+s` | Commit dialog (`git add -A` + `git commit -m`) |
 | `c` | Comment / edit comment on current line or selection (diff focus) |
 | `v` | Review overview (list comments; Enter jumps; Delete removes) |
 | `Delete` / `Backspace` | Remove selected comment (review overview) |
-| `y` | Copy compiled review markdown to clipboard (without quitting) |
+| `y` | Yank compiled review markdown to clipboard (without quitting) |
 | `t` | Themes (dark/light/terminal, diff background, syntax, file icons) |
 | `h` | Collapse / expand the files pane |
 | `d` | Toggle diffs-only file list (changed files only ↔ full repo tree) |
 | `u` | With `--base --include-uncommitted`: toggle all ↔ uncommitted-only |
 | `r` | Refresh |
 | `Esc` | Cancel overlay (comment, commit, find, go-to-line, themes, overview) |
-| `q` / `Ctrl+C` | Quit (prints + copies review when there are comments; shows resume command) |
+| `q` | Quit (prints + copies review when there are comments; shows resume command) |

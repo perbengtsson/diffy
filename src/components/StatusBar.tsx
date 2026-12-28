@@ -60,8 +60,8 @@ export function StatusBar({
         : themeMenuOpen
           ? '↑/↓:select Enter:open a:theme b:bg h:syntax Esc:cancel'
           : focus === 'files'
-            ? `Shift+↑/↓:change ${diffsKey}${scopeKey} a:action Tab:diff h:hide w:close l:copy y:yank f:find o:open v:review t:themes Ctrl+S:commit q:quit r:refresh`
-            : `Shift+↑/↓:change c:comment g:line s+↑/↓:select l:copy y:yank f:find o:open v:review t:themes Ctrl+S:commit h:files Tab:files w:close q:quit r:refresh${scopeKey}`;
+            ? `Shift+↑/↓:change ${diffsKey}${scopeKey} a:action Tab:diff h:hide w:close l:ref Ctrl+c:copy y:yank-review f:find o:open v:review t:themes Ctrl+s:commit q:quit r:refresh`
+            : `Shift+↑/↓:change c:comment g:line s+↑/↓:select l:ref Ctrl+c:copy y:yank-review f:find o:open v:review t:themes Ctrl+s:commit h:files Tab:files w:close q:quit r:refresh${scopeKey}`;
 
   return (
     <Box width={width}>
