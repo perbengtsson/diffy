@@ -70,7 +70,7 @@ Reviews are cached under `~/.config/diffy/review-<branch>-<YYYY-MM-DD-HHMM>.json
 
 Press `t` for themes (saved to `~/.config/diffy/config.json`):
 
-- **Theme** — Dark, Light, or Terminal (default). Terminal auto-detects light/dark (`COLORFGBG` / OSC 11) and paints row/diff selection with the real terminal foreground/background (OSC 10/11), closer to native text selection. After changing the terminal theme, focus Diffy again or press `r` to refresh those colors (no restart).
+- **Theme** — Dark, Light, or Terminal (default). Terminal auto-detects light/dark (`COLORFGBG` / OSC 11). Row/diff selection tints the terminal background (OSC 11) slightly darker on light chrome / lighter on dark (there is no portable OSC for selection background). After changing the terminal theme, focus Diffy again or press `r` to refresh (no restart).
 - **Diff background** — add/delete row wash (several palettes; light/dark aware).
 - **Syntax highlight** — token color schemes (Default, Monokai, GitHub, Muted, Dracula, …).
 - **File icons** — Nerd Font folder/file glyphs in the file tree (off by default; needs a [Nerd Font](https://www.nerdfonts.com/) in the terminal). Enter toggles On/Off. Also available as `"icons": true` in config or `--icons` for one run.

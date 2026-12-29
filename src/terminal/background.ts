@@ -1,7 +1,7 @@
 /**
  * Terminal color detection via COLORFGBG and OSC 10/11.
- * Used so Diffy can pick light vs dark theme chrome and match selection to
- * the terminal's real foreground/background.
+ * Used so Diffy can pick light vs dark theme chrome and derive a selection
+ * wash from OSC 11 background (no portable OSC for selectionBackground).
  */
 
 export type Rgb = { r: number; g: number; b: number };
@@ -11,7 +11,8 @@ export const OSC_10_QUERY = '\x1b]10;?\x07';
 /** OSC 11 background-color query (BEL-terminated). */
 export const OSC_11_QUERY = '\x1b]11;?\x07';
 
-const DEFAULT_OSC_TIMEOUT_MS = 100;
+/** Match mid-session probe; 100ms was too short for some hosts outside pmux. */
+const DEFAULT_OSC_TIMEOUT_MS = 250;
 
 /** Convert an xterm-style hex channel (1–4 digits) to 0–255. */
 export function parseHexChannel(channel: string): number | null {
@@ -79,6 +80,122 @@ export function isOscColorReply(data: string): boolean {
 /** Ink/chalk `rgb(r, g, b)` token. */
 export function formatRgb(rgb: Rgb): string {
   return `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
+}
+
+/** Ink/chalk `ansi256(n)` token — fixed 256-color cube, not remappable 16-color names. */
+export function formatAnsi256(index: number): string {
+  return `ansi256(${Math.max(0, Math.min(255, Math.round(index)))})`;
+}
+
+function clampByte(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+/** Decode an xterm 256 index (16–255) back to approximate RGB. */
+export function ansi256ToRgb(index: number): Rgb {
+  const i = Math.max(16, Math.min(255, Math.round(index)));
+  if (i >= 232) {
+    const y = 8 + (i - 232) * 10;
+    return { r: y, g: y, b: y };
+  }
+  const cube = i - 16;
+  const cr = Math.floor(cube / 36);
+  const cg = Math.floor((cube % 36) / 6);
+  const cb = cube % 6;
+  const channel = (n: number) => (n === 0 ? 0 : 55 + n * 40);
+  return { r: channel(cr), g: channel(cg), b: channel(cb) };
+}
+
+/**
+ * Map 8-bit RGB to the nearest xterm 256-color index (16–231 cube or 232–255 greys).
+ * Fast channel-round path (may hue-shift warm sand toward green/yellow).
+ */
+export function rgbToAnsi256(rgb: Rgb): number {
+  const r = clampByte(rgb.r);
+  const g = clampByte(rgb.g);
+  const b = clampByte(rgb.b);
+
+  if (r === g && g === b) {
+    if (r < 8) return 16;
+    if (r > 248) return 231;
+    return Math.round(((r - 8) / 247) * 24) + 232;
+  }
+
+  const toCube = (c: number) => Math.round((c / 255) * 5);
+  return 16 + 36 * toCube(r) + 6 * toCube(g) + toCube(b);
+}
+
+/**
+ * Nearest xterm 256 color by Euclidean RGB distance (skips remappable 0–15).
+ * For warm targets (r > b), require R≥G>B so sand maps to tan 180 (#d7af87).
+ * Equal G/B (181 #d7afaf) reads as gray on parchment — worse than slight orange.
+ */
+export function rgbToAnsi256Nearest(rgb: Rgb): number {
+  const r = clampByte(rgb.r);
+  const g = clampByte(rgb.g);
+  const b = clampByte(rgb.b);
+  const warm = r > b + 8;
+  let best = 16;
+  let bestDist = Infinity;
+  for (let i = 16; i < 256; i++) {
+    const c = ansi256ToRgb(i);
+    if (warm && !(c.r >= c.g && c.g > c.b)) continue;
+    const dist =
+      (c.r - r) * (c.r - r) + (c.g - g) * (c.g - g) + (c.b - b) * (c.b - b);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * How far to pull OSC 11 background toward black (light chrome) or white
+ * (dark chrome) when synthesizing a selection wash.
+ * Keep this small — selection should only be a slight tint over the terminal bg
+ * (sand native highlight is ~#c0ac90 on #e0d2bc).
+ */
+export const SELECTION_BG_BLEND = 0.12;
+
+/**
+ * Derive a selection background from the terminal background.
+ * Light chrome → slightly darker; dark chrome → slightly lighter.
+ */
+export function selectionWashFromBackground(
+  bg: Rgb,
+  lightChrome: boolean,
+  blend = SELECTION_BG_BLEND,
+): Rgb {
+  const t = Math.min(1, Math.max(0, blend));
+  if (lightChrome) {
+    return {
+      r: Math.round(bg.r * (1 - t)),
+      g: Math.round(bg.g * (1 - t)),
+      b: Math.round(bg.b * (1 - t)),
+    };
+  }
+  return {
+    r: Math.round(bg.r + (255 - bg.r) * t),
+    g: Math.round(bg.g + (255 - bg.g) * t),
+    b: Math.round(bg.b + (255 - bg.b) * t),
+  };
+}
+
+/**
+ * Ink color token for a selection wash.
+ * Truecolor when available (pmux): exact darker tint of OSC 11 bg.
+ * Otherwise nearest ansi256 to that tint (urxvt) — not grey-ramp, so sand
+ * stays on the warm scale instead of going green (naive cube) or grey.
+ */
+export function selectionWashToken(
+  bg: Rgb,
+  lightChrome: boolean,
+  level: number,
+): string {
+  const wash = selectionWashFromBackground(bg, lightChrome);
+  if (level >= 3) return formatRgb(wash);
+  return formatAnsi256(rgbToAnsi256Nearest(wash));
 }
 
 /** WCAG relative luminance; > 0.5 → light background. */
@@ -234,8 +351,8 @@ export async function queryOsc11Background(
 
 /**
  * Detect light vs dark: COLORFGBG when set, else OSC 11, else dark (false).
- * Does not query when COLORFGBG is set (light/dark only — selection uses
- * {@link queryOscColors} from detectLightTerminal).
+ * Does not query when COLORFGBG is set (light/dark only — full OSC 10/11
+ * probing lives in {@link queryOscColors} via detectLightTerminal).
  */
 export async function detectLightBackground(
   options?: Osc11Streams,

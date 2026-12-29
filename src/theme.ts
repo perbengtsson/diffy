@@ -1,9 +1,10 @@
 import chalk from 'chalk';
 import {
-  formatRgb,
   isLightRgb,
   lightFromColorFgBg,
   queryOscColors,
+  selectionWashFromBackground,
+  selectionWashToken,
   type Osc11Streams,
   type Rgb,
 } from './terminal/background.js';
@@ -13,6 +14,8 @@ export type Theme = {
   addedBg: string;
   removedFg: string;
   removedBg: string;
+  /** Modified / changed file names in the file list. */
+  modifiedFg: string;
   contextFg: string;
   hunkHeaderFg: string;
   selectedBg: string;
@@ -167,7 +170,7 @@ export const APPEARANCE_MODES: ReadonlyArray<{
   {
     id: 'terminal',
     label: 'Terminal',
-    blurb: 'Auto light/dark; selection uses terminal fg/bg',
+    blurb: 'Auto light/dark; selection from tinted terminal bg',
   },
 ];
 
@@ -187,8 +190,7 @@ let appearanceMode: AppearanceMode = DEFAULT_APPEARANCE_MODE;
 /** Set by {@link detectLightTerminal} before the UI mounts. */
 let lightTerminalOverride: boolean | undefined;
 
-/** Real terminal fg/bg from OSC 10/11 — used for Terminal-mode selection wash. */
-let terminalFgRgb: Rgb | undefined;
+/** Real terminal background from OSC 11 — light/dark + tinted selection wash. */
 let terminalBgRgb: Rgb | undefined;
 
 export function getAppearanceMode(): AppearanceMode {
@@ -206,18 +208,15 @@ function rgbEqual(a: Rgb | undefined, b: Rgb | null | undefined): boolean {
 
 /**
  * Apply a mid-session OSC 10/11 probe (e.g. after terminal focus-in).
- * Updates selection colors and light/dark when COLORFGBG is unset.
+ * Updates selection wash (tinted OSC 11 bg) and light/dark when COLORFGBG
+ * is unset. OSC 10 foreground is unused for chrome.
  * @returns true when theme-affecting values changed.
  */
 export function applyProbedTerminalColors(
-  fg: Rgb | null,
+  _fg: Rgb | null,
   bg: Rgb | null,
 ): boolean {
   let changed = false;
-  if (fg && !rgbEqual(terminalFgRgb, fg)) {
-    terminalFgRgb = fg;
-    changed = true;
-  }
   if (bg && !rgbEqual(terminalBgRgb, bg)) {
     terminalBgRgb = bg;
     changed = true;
@@ -236,21 +235,19 @@ export function applyProbedTerminalColors(
 /** Test helper — clear cached OSC/COLORFGBG detection and appearance preference. */
 export function resetLightTerminalDetection(): void {
   lightTerminalOverride = undefined;
-  terminalFgRgb = undefined;
   terminalBgRgb = undefined;
   appearanceMode = DEFAULT_APPEARANCE_MODE;
 }
 
 /**
- * Probe OSC 10/11 for real fg/bg (selection), then resolve light vs dark.
- * COLORFGBG wins for light/dark when set; otherwise OSC 11 luminance.
+ * Probe OSC 10/11: bg drives light/dark (when COLORFGBG unset) and a slightly
+ * tinted selection wash. COLORFGBG wins for light/dark when set.
  * Call once at startup before Ink renders.
  */
 export async function detectLightTerminal(
   options?: Osc11Streams,
 ): Promise<boolean> {
   const colors = await queryOscColors(options);
-  terminalFgRgb = colors.fg ?? undefined;
   terminalBgRgb = colors.bg ?? undefined;
 
   const fromEnv = lightFromColorFgBg();
@@ -264,27 +261,39 @@ export async function detectLightTerminal(
   return lightTerminalOverride;
 }
 
+/**
+ * Fallback selection wash when OSC 11 is unanswered (common outside
+ * multiplexers). Never chalk named gray/white/whiteBright — sand urxvt remaps
+ * those 16-color slots to near-black, which paints a dark selection bar.
+ * Fixed ansi256 cube indices stay out of the remappable table.
+ */
+const SELECTION_FALLBACK_LIGHT = {
+  // Warm tan cube cell (same as sand OSC wash) — not grey 252.
+  selectedBg: 'ansi256(180)',
+  selectedFg: 'ansi256(232)',
+} as const;
+const SELECTION_FALLBACK_DARK = {
+  selectedBg: 'ansi256(236)',
+  selectedFg: 'ansi256(255)',
+} as const;
+
 function resolveSelectionColors(): {
   selectedBg: string;
   selectedFg: string;
 } {
-  // Terminal mode: paint selection with the real theme foreground (OSC 10),
-  // text with the real background (OSC 11) — same idea as native select.
-  if (
-    getAppearanceMode() === 'terminal' &&
-    terminalFgRgb &&
-    terminalBgRgb
-  ) {
+  const light = isLightTerminal();
+  // No portable OSC for selectionBackground — tint OSC 11 bg slightly:
+  // darker on light chrome, lighter on dark. Truecolor when available (pmux);
+  // nearest ansi256 on urxvt (keeps sand warm — not grey-ramp, not naive cube).
+  // Never chalk gray/whiteBright — sand remaps those 16-color slots to near-black.
+  if (terminalBgRgb) {
+    const wash = selectionWashFromBackground(terminalBgRgb, light);
     return {
-      selectedBg: formatRgb(terminalFgRgb),
-      selectedFg: formatRgb(terminalBgRgb),
+      selectedBg: selectionWashToken(terminalBgRgb, light, chalk.level),
+      selectedFg: isLightRgb(wash) ? 'ansi256(232)' : 'ansi256(255)',
     };
   }
-  // Forced light/dark (or no OSC): ANSI gray wash — not black (too dark).
-  return {
-    selectedBg: 'gray',
-    selectedFg: 'whiteBright',
-  };
+  return light ? { ...SELECTION_FALLBACK_LIGHT } : { ...SELECTION_FALLBACK_DARK };
 }
 
 /**
@@ -326,6 +335,7 @@ export function getTheme(diffBgPaletteId: string = DEFAULT_DIFF_BG_PALETTE_ID): 
       addedBg: diffBg.addedBg,
       removedFg: 'red',
       removedBg: diffBg.removedBg,
+      modifiedFg: 'yellow',
       contextFg: 'black',
       hunkHeaderFg: 'cyan',
       selectedBg,
@@ -344,6 +354,7 @@ export function getTheme(diffBgPaletteId: string = DEFAULT_DIFF_BG_PALETTE_ID): 
     addedBg: diffBg.addedBg,
     removedFg: 'red',
     removedBg: diffBg.removedBg,
+    modifiedFg: 'yellow',
     contextFg: 'white',
     hunkHeaderFg: 'cyan',
     selectedBg,

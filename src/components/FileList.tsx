@@ -44,7 +44,7 @@ function statusColor(status: DiffFile['status'], theme: Theme): string | undefin
     case 'renamed':
       return theme.hunkHeaderFg;
     case 'modified':
-      return 'yellow';
+      return theme.modifiedFg;
     case 'unchanged':
       return undefined;
   }
@@ -136,15 +136,16 @@ export function FileList({
             file && highlighted
               ? file.status
               : dirStatus;
+          // Keep git-status colors on the selected row (like DiffView add/delete tint).
+          const statusFg = editStatus
+            ? statusColor(editStatus, theme)
+            : undefined;
           const color = isActionTarget
             ? ACTION_TARGET_FG
-            : selected
-              ? theme.selectedFg
-              : isSearchHit
-                ? SEARCH_HIT_FG
-                : editStatus
-                  ? statusColor(editStatus, theme)
-                  : theme.tabPreviewFg;
+            : isSearchHit && !selected
+              ? SEARCH_HIT_FG
+              : statusFg ??
+                (selected ? theme.selectedFg : theme.tabPreviewFg);
           const backgroundColor = isActionTarget
             ? ACTION_TARGET_BG
             : selected

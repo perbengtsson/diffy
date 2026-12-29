@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import chalk from 'chalk';
 import {
   detectLightBackground,
+  formatAnsi256,
   formatRgb,
   isLightRgb,
   isOscColorReply,
@@ -14,6 +16,10 @@ import {
   parseOsc11Background,
   queryOsc11Background,
   queryOscColors,
+  rgbToAnsi256,
+  rgbToAnsi256Nearest,
+  selectionWashFromBackground,
+  selectionWashToken,
 } from './background.js';
 import {
   applyProbedTerminalColors,
@@ -95,6 +101,56 @@ describe('parseOsc11Background', () => {
   it('returns null for incomplete or unknown forms', () => {
     assert.equal(parseOsc11Background('\x1b]11;rgb:ff/ff/ff'), null);
     assert.equal(parseOsc11Background('\x1b]10;rgb:ff/ff/ff\x07'), null);
+  });
+});
+
+describe('selectionWashFromBackground', () => {
+  it('darkens bg for light chrome and lightens for dark chrome', () => {
+    const bg = { r: 100, g: 100, b: 100 };
+    assert.deepEqual(selectionWashFromBackground(bg, true, 0.5), {
+      r: 50,
+      g: 50,
+      b: 50,
+    });
+    assert.deepEqual(selectionWashFromBackground(bg, false, 0.5), {
+      r: 178,
+      g: 178,
+      b: 178,
+    });
+  });
+});
+
+describe('rgbToAnsi256 / formatAnsi256', () => {
+  it('maps greys onto the 232–255 ramp and colors onto the cube', () => {
+    assert.equal(rgbToAnsi256({ r: 0, g: 0, b: 0 }), 16);
+    assert.equal(rgbToAnsi256({ r: 255, g: 255, b: 255 }), 231);
+    assert.equal(rgbToAnsi256({ r: 128, g: 128, b: 128 }), 244);
+    // Non-grey uses the 6x6x6 cube (not the grey ramp).
+    assert.equal(rgbToAnsi256({ r: 224, g: 210, b: 188 }), 188);
+    assert.equal(formatAnsi256(252), 'ansi256(252)');
+  });
+});
+
+describe('rgbToAnsi256Nearest', () => {
+  it('keeps sand-scale washes on warm tan cube cells', () => {
+    const sandWash = selectionWashFromBackground(
+      { r: 0xe0, g: 0xd2, b: 0xbc },
+      true,
+    );
+    // Tan 180 (#d7af87) — 181 reads gray on parchment; green cube snaps are worse.
+    assert.equal(rgbToAnsi256Nearest(sandWash), 180);
+  });
+});
+
+describe('selectionWashToken', () => {
+  it('uses truecolor when level >= 3 and nearest ansi256 otherwise', () => {
+    const sand = { r: 224, g: 210, b: 188 };
+    const wash = selectionWashFromBackground(sand, true);
+    assert.equal(selectionWashToken(sand, true, 3), formatRgb(wash));
+    assert.equal(
+      selectionWashToken(sand, true, 2),
+      formatAnsi256(rgbToAnsi256Nearest(wash)),
+    );
   });
 });
 
@@ -290,7 +346,21 @@ describe('appearance mode', () => {
     assert.equal(isLightTerminal(), false);
   });
 
-  it('uses OSC fg/bg for selection in terminal mode', async () => {
+  it('uses contrasting ansi256 wash when OSC bg is missing', () => {
+    delete process.env.COLORFGBG;
+    setAppearanceMode('light');
+    const lightTheme = getTheme();
+    // Never named gray/whiteBright — sand remaps those to near-black.
+    assert.equal(lightTheme.selectedBg, 'ansi256(180)');
+    assert.equal(lightTheme.selectedFg, 'ansi256(232)');
+
+    setAppearanceMode('dark');
+    const darkTheme = getTheme();
+    assert.equal(darkTheme.selectedBg, 'ansi256(236)');
+    assert.equal(darkTheme.selectedFg, 'ansi256(255)');
+  });
+
+  it('tints OSC bg into selection wash and uses it for light/dark', async () => {
     delete process.env.COLORFGBG;
     const input = new EventEmitter() as EventEmitter & {
       isTTY: boolean;
@@ -318,27 +388,46 @@ describe('appearance mode', () => {
 
     setAppearanceMode('terminal');
     await detectLightTerminal({ input, output, timeoutMs: 200 });
+    assert.equal(isLightTerminal(), true);
+    const bg = { r: 245, g: 230, b: 200 };
+    const wash = selectionWashFromBackground(bg, true);
     const theme = getTheme();
-    assert.equal(theme.selectedBg, formatRgb({ r: 58, g: 47, b: 31 }));
-    assert.equal(theme.selectedFg, formatRgb({ r: 245, g: 230, b: 200 }));
+    assert.equal(theme.selectedBg, selectionWashToken(bg, true, chalk.level));
+    assert.equal(
+      theme.selectedFg,
+      isLightRgb(wash) ? 'ansi256(232)' : 'ansi256(255)',
+    );
 
+    // Forced dark flips the blend direction while keeping OSC bg.
     setAppearanceMode('dark');
-    assert.equal(getTheme().selectedBg, 'gray');
+    assert.equal(
+      getTheme().selectedBg,
+      selectionWashToken(bg, false, chalk.level),
+    );
   });
 
-  it('applyProbedTerminalColors updates cache and reports change', () => {
+  it('applyProbedTerminalColors updates bg cache for selection and light/dark', () => {
     setAppearanceMode('terminal');
     assert.equal(
       applyProbedTerminalColors({ r: 10, g: 20, b: 30 }, { r: 200, g: 200, b: 200 }),
       true,
     );
-    assert.equal(getTheme().selectedBg, formatRgb({ r: 10, g: 20, b: 30 }));
+    const bg = { r: 200, g: 200, b: 200 };
+    assert.equal(
+      getTheme().selectedBg,
+      selectionWashToken(bg, isLightTerminal(), chalk.level),
+    );
     assert.equal(
       applyProbedTerminalColors({ r: 10, g: 20, b: 30 }, { r: 200, g: 200, b: 200 }),
       false,
     );
+    // Foreground-only OSC updates do not churn theme chrome.
     assert.equal(
       applyProbedTerminalColors({ r: 11, g: 20, b: 30 }, { r: 200, g: 200, b: 200 }),
+      false,
+    );
+    assert.equal(
+      applyProbedTerminalColors({ r: 11, g: 20, b: 30 }, { r: 10, g: 10, b: 10 }),
       true,
     );
   });
