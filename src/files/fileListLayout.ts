@@ -15,7 +15,7 @@ export function truncateName(name: string, maxLen: number): string {
   if (maxLen <= 0) return '';
   if (name.length <= maxLen) return name;
   if (maxLen <= 3) return name.slice(0, maxLen);
-  return '…' + name.slice(name.length - (maxLen - 1));
+  return name.slice(0, maxLen - 1) + '…';
 }
 
 /**

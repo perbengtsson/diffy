@@ -68,7 +68,27 @@ describe('fitFileListRow', () => {
 });
 
 describe('truncateName', () => {
-  it('prefixes an ellipsis when truncating', () => {
-    assert.equal(truncateName('abcdef', 4), '…def');
+  it('suffixes an ellipsis when truncating', () => {
+    assert.equal(truncateName('abcdef', 4), 'abc…');
+  });
+});
+
+describe('fitFileListRow label truncation', () => {
+  it('keeps stats and truncates the label at the end', () => {
+    const width = 28;
+    const stats = formatFileStatsSuffix({ additions: 12, deletions: 3 });
+    const fitted = fitFileListRow({
+      width,
+      depth: 0,
+      treePrefix: '',
+      label: 'very-long-component-name.tsx',
+      stats,
+    });
+    assert.equal(fitted.stats, stats);
+    assert.ok(fitted.label.endsWith('…'));
+    assert.ok(!fitted.label.startsWith('…'));
+    const line =
+      fitted.indent + fitted.treePrefix + fitted.label + fitted.stats;
+    assert.ok(line.length <= width - FILE_LIST_ROW_CHROME);
   });
 });
